@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useUIStore, useAuthStore } from "../store";
-import { Moon, Sun, Download, Upload, Database, Type, Palette, RotateCcw, ShieldOff, Settings2 } from "lucide-react";
-import { db } from "../db";
+import { Moon, Sun, Download, Upload, Database, Type, Palette, RotateCcw, ShieldOff, Settings2, Trash2 } from "lucide-react";
+import { db, flushDatabase } from "../db";
 import { cn } from "../lib/utils";
 import { DEFAULT_THEME, COLOR_LABELS } from "../theme";
 import MediaManager from "./MediaManager";
@@ -53,6 +53,19 @@ export default function SettingsScreen() {
       URL.revokeObjectURL(url);
     } catch (e) {
       alert("Export failed.");
+    }
+  };
+
+  const handleFlushDatabase = async () => {
+    const confirm = window.confirm("Are you sure you want to flush the database? This will permanently delete all users, workout lists, and logs. This action cannot be undone.");
+    if (!confirm) return;
+
+    try {
+      await flushDatabase();
+      logout();
+      window.location.reload();
+    } catch (e) {
+      alert("Failed to flush database.");
     }
   };
 
@@ -127,6 +140,9 @@ export default function SettingsScreen() {
           <div className="space-y-3">
             <button onClick={handleExport} className="w-full flex items-center gap-3 p-3 bg-background rounded-xl hover:bg-surface transition-colors border border-border">
               <Download size={20} className="text-text-secondary" /><span className="font-medium">Export Data</span>
+            </button>
+            <button onClick={handleFlushDatabase} className="w-full flex items-center gap-3 p-3 bg-error/5 rounded-xl hover:bg-error/10 transition-colors border border-error/10 text-error">
+              <Trash2 size={20} /><span className="font-medium">Flush Database</span>
             </button>
             <button onClick={handleResetPremium} className="w-full flex items-center gap-3 p-3 bg-error/5 rounded-xl hover:bg-error/10 transition-colors border border-error/10 text-error">
               <ShieldOff size={20} /><span className="font-medium">Debug: Reset Premium</span>

@@ -294,3 +294,27 @@ export async function initializeDatabase() {
     }
   }
 }
+
+export async function flushDatabase() {
+  // 1. Clear IndexedDB tables
+  await db.transaction("rw", [db.users, db.workout_lists, db.workout_list_exercises, db.workout_logs], async () => {
+    await db.users.clear();
+    await db.workout_lists.clear();
+    await db.workout_list_exercises.clear();
+    await db.workout_logs.clear();
+  });
+
+  // 2. Clear SQLite tables (only on native)
+  if (Capacitor.getPlatform() !== "web") {
+    try {
+      const sqlite = sqliteService.getDatabase();
+      await sqlite.run("DELETE FROM users");
+      await sqlite.run("DELETE FROM workout_lists");
+      await sqlite.run("DELETE FROM workout_list_exercises");
+      await sqlite.run("DELETE FROM workout_logs");
+      await sqliteService.saveWebStore();
+    } catch (e) {
+      console.error("Failed to flush SQLite tables", e);
+    }
+  }
+}

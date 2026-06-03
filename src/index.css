@@ -56,6 +56,11 @@
     --shadow-blur: 20px;
     --shadow-intensity: 0.4;
   }
+
+  body {
+    background-color: var(--bg-color);
+    color: var(--text-primary-color);
+  }
 }
 
 @layer utilities {
@@ -79,4 +84,11 @@
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
   }
+  .text-text-primary {
+    color: var(--text-primary-color);
+  }
+  .text-text-secondary {
+    color: var(--text-secondary-color);
+  }
 }
+
