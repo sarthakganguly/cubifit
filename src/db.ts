@@ -264,8 +264,16 @@ export async function initializeDatabase() {
         
         if (existing) {
           const updateData = { ...exercise };
-          if (existing.image_url instanceof Blob) delete (updateData as any).image_url;
-          if (existing.video_link instanceof Blob) delete (updateData as any).video_link;
+          // Protect custom uploaded images (both Blobs on Web and native file URLs on Mobile)
+          const isCustomImage = existing.image_url instanceof Blob || 
+            (typeof existing.image_url === "string" && !existing.image_url.startsWith("/images/"));
+          
+          // Protect custom uploaded videos (both Blobs on Web and native file URLs on Mobile)
+          const isCustomVideo = existing.video_link instanceof Blob || 
+            (typeof existing.video_link === "string" && existing.video_link !== "");
+
+          if (isCustomImage) delete (updateData as any).image_url;
+          if (isCustomVideo) delete (updateData as any).video_link;
           
           await db.exercises.update(exercise.exercise_id, updateData);
         } else {

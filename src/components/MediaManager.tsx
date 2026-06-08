@@ -1,10 +1,11 @@
-// /src/components/MediaManager.tsx
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLiveQuery } from "dexie-react-hooks";
-import { db } from "../db";
+import { db, mirrorToSQLite } from "../db";
 import { Image as ImageIcon, Video, CheckCircle2 } from "lucide-react";
 import { cn } from "../lib/utils";
+import { Capacitor } from "@capacitor/core";
+import { saveMediaFile } from "../lib/filesystem";
 
 export default function MediaManager() {
   const { t } = useTranslation();
@@ -24,11 +25,40 @@ export default function MediaManager() {
 
     setUploadingId(exerciseId);
     try {
-      // FIX: Store the actual File/Blob object instead of converting to massive Base64 strings
-      if (type === "image") {
-        await db.exercises.update(exerciseId, { image_url: file });
+      if (Capacitor.isNativePlatform()) {
+        // 1. Get the existing exercise to check for old native file URI
+        const existing = await db.exercises.get(exerciseId);
+        const oldUri = existing 
+          ? (type === "image" ? existing.image_url : existing.video_link) 
+          : undefined;
+
+        // 2. Save the new file to native storage
+        const newUri = await saveMediaFile(
+          exerciseId,
+          type,
+          file,
+          typeof oldUri === "string" ? oldUri : undefined
+        );
+
+        // 3. Update IndexedDB with the file URI string
+        if (type === "image") {
+          await db.exercises.update(exerciseId, { image_url: newUri });
+        } else {
+          await db.exercises.update(exerciseId, { video_link: newUri });
+        }
+
+        // 4. Immediately mirror the updated exercise row to the SQLite database
+        const updated = await db.exercises.get(exerciseId);
+        if (updated) {
+          await mirrorToSQLite("exercises", updated);
+        }
       } else {
-        await db.exercises.update(exerciseId, { video_link: file });
+        // Web Fallback: Store the actual File/Blob object in IndexedDB
+        if (type === "image") {
+          await db.exercises.update(exerciseId, { image_url: file });
+        } else {
+          await db.exercises.update(exerciseId, { video_link: file });
+        }
       }
     } catch (err) {
       console.error("Failed to upload media", err);

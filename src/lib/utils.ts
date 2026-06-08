@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { Capacitor } from "@capacitor/core";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -44,11 +45,15 @@ export function useMediaUrl(media: string | Blob | undefined | null): string | u
       // Clean up the URL to prevent memory leaks when component unmounts
       return () => URL.revokeObjectURL(objectUrl);
     } else if (typeof media === 'string') {
-      // Preserve your cache-busting logic for remote images
-      const parsedUrl = media.trim() !== "" 
-        ? (media.startsWith('data:') ? media : `${media}?v=3`) 
-        : undefined;
-      setUrl(parsedUrl);
+      if (media.startsWith("file://")) {
+        setUrl(Capacitor.convertFileSrc(media));
+      } else {
+        // Preserve your cache-busting logic for remote images
+        const parsedUrl = media.trim() !== "" 
+          ? (media.startsWith('data:') ? media : `${media}?v=3`) 
+          : undefined;
+        setUrl(parsedUrl);
+      }
     } else {
       setUrl(undefined);
     }
