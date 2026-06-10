@@ -16,15 +16,15 @@ Track the status of pending native enhancements, architectural improvements, and
   - [x] Add deletion logic to delete old media files from device storage when custom media is replaced or deleted.
 
 ## ⚡ Phase 3: Hardware & OS Integration
-- [ ] **Biometric Authentication**
-  - [ ] Integrate `@capacitor/fingerprint-auth` or equivalent plugin.
-  - [ ] Add options for FaceID/TouchID local logins on mobile platforms.
+- [x] **Biometric Authentication**
+  - [x] Integrate `@capacitor/fingerprint-auth` or equivalent plugin. (Implemented via `@capgo/capacitor-native-biometric`)
+  - [x] Add options for FaceID/TouchID local logins on mobile platforms.
 
 ## 🔒 Authentication & Security Polish
-- [ ] **Forgot/Reset Password Flow**
-  - [ ] Add "Forgot Password" option to `AuthScreen.tsx`.
-  - [ ] Verify user identity using their generated 16-character Secret Passkey.
-  - [ ] Allow users to set a new password upon successful passkey verification.
+- [x] **Forgot/Reset Password Flow**
+  - [x] Add "Forgot Password" option to `AuthScreen.tsx`.
+  - [x] Verify user identity using their generated 16-character Secret Passkey.
+  - [x] Allow users to set a new password upon successful passkey verification.
 
 ## 🎨 Phase 4: Native UI/UX Polish
 - [ ] **Live Updates Pipeline**

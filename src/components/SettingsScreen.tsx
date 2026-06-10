@@ -1,10 +1,13 @@
+import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useUIStore, useAuthStore } from "../store";
-import { Moon, Sun, Download, Upload, Database, Type, Palette, RotateCcw, ShieldOff, Settings2, Trash2 } from "lucide-react";
+import { Moon, Sun, Download, Upload, Database, Type, Palette, RotateCcw, ShieldOff, Settings2, Trash2, Fingerprint } from "lucide-react";
 import { db, flushDatabase } from "../db";
 import { cn } from "../lib/utils";
 import { DEFAULT_THEME, COLOR_LABELS } from "../theme";
 import MediaManager from "./MediaManager";
+import { isBiometricAvailable, enableBiometric, disableBiometric, getBiometricEnabledUser } from "../lib/biometrics";
+import { motion, AnimatePresence } from "motion/react";
 
 export default function SettingsScreen() {
   const { t } = useTranslation();
@@ -12,6 +15,44 @@ export default function SettingsScreen() {
   // Updated to specialized stores
   const { theme, toggleTheme, cardFontSize, setCardFontSize, customColors, setCustomColor, resetCustomColors, advancedMode, setAdvancedMode } = useUIStore();
   const { user, setPremium } = useAuthStore();
+
+  const [biometricSupported, setBiometricSupported] = useState(false);
+  const [biometricEnabled, setBiometricEnabled] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [passwordInput, setPasswordInput] = useState("");
+  const [biometricError, setBiometricError] = useState("");
+
+  useEffect(() => {
+    async function checkBiometrics() {
+      const available = await isBiometricAvailable();
+      setBiometricSupported(available);
+      const enabledUser = getBiometricEnabledUser();
+      setBiometricEnabled(enabledUser === user?.username);
+    }
+    checkBiometrics();
+  }, [user]);
+
+  const handleBiometricToggle = async () => {
+    if (biometricEnabled) {
+      await disableBiometric();
+      setBiometricEnabled(false);
+    } else {
+      setShowPasswordModal(true);
+    }
+  };
+
+  const handleConfirmPassword = async () => {
+    if (!user) return;
+    setBiometricError("");
+    try {
+      await enableBiometric(user.username, passwordInput);
+      setBiometricEnabled(true);
+      setShowPasswordModal(false);
+      setPasswordInput("");
+    } catch (err: any) {
+      setBiometricError(err.message || "Failed to enable biometrics");
+    }
+  };
 
   const handleResetPremium = async () => {
     if (!user) return;
@@ -124,6 +165,18 @@ export default function SettingsScreen() {
               );
             })}
           </div>
+          {biometricSupported && (
+            <div className="mt-6 pt-4 border-t border-border flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Fingerprint size={20} className="text-primary" />
+                <span className="font-medium">Biometric Login</span>
+              </div>
+              <button onClick={handleBiometricToggle} className="w-14 h-8 bg-border rounded-full relative transition-colors">
+                <div className={cn("absolute top-1 left-1 w-6 h-6 bg-surface rounded-full shadow-sm transition-transform", biometricEnabled ? "translate-x-6 bg-primary" : "translate-x-0")}></div>
+              </button>
+            </div>
+          )}
+
           <div className="mt-6 pt-4 border-t border-border flex items-center justify-between">
             <div className="flex items-center gap-3">
               <Settings2 size={20} className="text-primary" />
@@ -154,6 +207,47 @@ export default function SettingsScreen() {
         </div>
       </div>
       {advancedMode && <MediaManager />}
+
+      <AnimatePresence>
+        {showPasswordModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-surface rounded-3xl p-6 w-full max-w-sm shadow-2xl border border-border"
+            >
+              <h3 className="text-xl font-bold mb-2">Enable Biometrics</h3>
+              <p className="text-sm text-text-secondary mb-4">Please confirm your account password to enable Face ID / Touch ID login on this device.</p>
+              
+              <input 
+                type="password" 
+                placeholder="Enter Password" 
+                value={passwordInput} 
+                onChange={(e) => setPasswordInput(e.target.value)} 
+                className="w-full bg-background border border-border rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all mb-3 text-text-primary"
+              />
+              
+              {biometricError && <p className="text-error text-xs mb-3">{biometricError}</p>}
+              
+              <div className="flex gap-3">
+                <button 
+                  onClick={() => { setShowPasswordModal(false); setPasswordInput(""); setBiometricError(""); }} 
+                  className="flex-1 py-3 px-4 bg-surface text-text-primary rounded-xl font-bold hover:bg-border transition-colors border border-border"
+                >
+                  Cancel
+                </button>
+                <button 
+                  onClick={handleConfirmPassword} 
+                  className="flex-1 py-3 px-4 bg-primary text-white rounded-xl font-bold hover:bg-primary/90 transition-colors shadow-lg"
+                >
+                  Confirm
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
