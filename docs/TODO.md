@@ -26,6 +26,15 @@ Track the status of pending native enhancements, architectural improvements, and
   - [x] Verify user identity using their generated 16-character Secret Passkey.
   - [x] Allow users to set a new password upon successful passkey verification.
 
-## 🎨 Phase 4: Native UI/UX Polish
-- [ ] **Live Updates Pipeline**
-  - [ ] Configure deployment pipelines for pushing over-the-air (OTA) UI updates.
+## 🛡️ Edge Cases & Reliability Hardening
+- [x] **Biometric Stale Credentials Fix**: Automatically invalidate Keychain credentials upon passkey password reset.
+- [x] **Username Normalization**: Consistent lowercase trimming across all auth and biometric queries.
+- [x] **Monotonic Clock Anti-Tampering**: Track `last_active_timestamp` to prevent time-travel trial bypasses.
+- [x] **JSON Backup Import & Restore**: Support full client-side restore in `SettingsScreen.tsx`.
+- [x] **Physical Media Cleanup on Database Flush**: Delete native `@capacitor/filesystem` files on flush.
+- [x] **Mobile App State Lifecycle**: Auto-pause active timers when mobile app is minimized or backgrounded.
+- [x] **Android Back-Button Confirmation**: Prevent accidental workout abandonment on `/workout`.
+- [x] **Resilient OS Services**: Gracefully swallow KeepAwake & Haptics failures during Low Power mode.
+- [x] **Wizard Real-Time Match Counter**: Dynamic match count calculation and safe fallback to prevent zero-result dead ends.
+- [x] **Queue Diversity Cap**: Prevent repetitive loops of the same exercise by interleaving neutral postural stretches.
+

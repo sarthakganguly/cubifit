@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
-import { db, Exercise } from "../db";
+import { db, Exercise, mirrorDeleteFromSQLite } from "../db";
 import { useWorkoutStore } from "../store";
 import { Plus, Wand2, BookOpen, Clock, Activity, X, Trash2, CheckCircle2 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
@@ -38,6 +38,8 @@ export default function HomeScreen() {
     if (listToDelete !== null) {
       await db.workout_lists.delete(listToDelete);
       await db.workout_list_exercises.where("list_id").equals(listToDelete).delete();
+      await mirrorDeleteFromSQLite("workout_lists", "list_id = ?", [listToDelete]);
+      await mirrorDeleteFromSQLite("workout_list_exercises", "list_id = ?", [listToDelete]);
       setListToDelete(null);
     }
   };

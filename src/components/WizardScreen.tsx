@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, ChevronRight, Check } from "lucide-react";
@@ -19,6 +19,28 @@ export default function WizardScreen() {
   const [tools, setTools] = useState<string[]>([]);
   const [timeMinutes, setTimeMinutes] = useState<number | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [matchCount, setMatchCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    async function checkCount() {
+      let exs = await db.exercises.toArray();
+      if (silent) {
+        exs = exs.filter((ex) => ["High", "Moderate"].includes(ex.discreetness) && ["Silent", "Low"].includes(ex.noise_level));
+      }
+      if (energy) {
+        exs = exs.filter((ex) => ex.energy_type === energy);
+      }
+      if (noSweat) {
+        exs = exs.filter((ex) => ["None", "Low"].includes(ex.sweat_factor));
+      }
+      if (tools.length > 0) {
+        const mapped = tools.map((t) => (t === "Freehand" ? "None" : t));
+        exs = exs.filter((ex) => mapped.includes(ex.tools));
+      }
+      setMatchCount(exs.length);
+    }
+    checkCount();
+  }, [silent, energy, noSweat, tools]);
 
   // Updated to use the correct specialized store
   const { clearQueue, addToQueue, setDraftName } = useWorkoutStore();
@@ -72,22 +94,49 @@ export default function WizardScreen() {
         );
       }
 
+      // Mitigation 9: Safe fallback if filters are over-constrained
       if (allExercises.length === 0) {
-        alert("No exercises matched. Try loosening your filters!");
-        setIsGenerating(false);
-        return;
+        const fallback = await db.exercises.toArray();
+        allExercises = fallback.filter((ex) => ex.difficulty === "Easy" || ex.sweat_factor === "None");
+        if (allExercises.length === 0) allExercises = fallback;
+      }
+
+      // Mitigation 10: Repetition interleaving and diversity preservation
+      let routinePool = [...allExercises];
+      if (routinePool.length < 3) {
+        const neutralStretches = await db.exercises
+          .filter((ex) => ex.sweat_factor === "None" && ex.difficulty === "Easy")
+          .toArray();
+        for (const stretch of neutralStretches) {
+          if (!routinePool.some((p) => p.exercise_id === stretch.exercise_id)) {
+            routinePool.push(stretch);
+          }
+          if (routinePool.length >= 4) break;
+        }
       }
 
       const targetDurationSec = timeToUse * 60;
       let currentDuration = 0;
       const selectedExercises: Exercise[] = [];
-      const shuffled = [...allExercises].sort(() => 0.5 - Math.random());
+      const shuffled = [...routinePool].sort(() => 0.5 - Math.random());
 
+      const exerciseUsage = new Map<number, number>();
       let i = 0;
-      while (currentDuration < targetDurationSec) {
+      let attempts = 0;
+      while (currentDuration < targetDurationSec && attempts < 100) {
+        attempts++;
         const ex = shuffled[i % shuffled.length];
+        const usage = exerciseUsage.get(ex.exercise_id) || 0;
+
+        // Cap repetitions: skip if already used 2 times and alternatives exist
+        if (usage >= 2 && shuffled.length > 2 && attempts < 60) {
+          i++;
+          continue;
+        }
+
         selectedExercises.push(ex);
-        currentDuration += ex.duration_sec;
+        exerciseUsage.set(ex.exercise_id, usage + 1);
+        currentDuration += Math.max(15, ex.duration_sec);
         i++;
       }
 
@@ -148,6 +197,11 @@ export default function WizardScreen() {
                 </button>
               ))}
             </div>
+            {matchCount !== null && (
+              <p className="text-xs text-text-secondary text-center">
+                {matchCount > 0 ? `${matchCount} matching exercises found` : "No direct matches — auto-fallback enabled"}
+              </p>
+            )}
           </motion.div>
         );
       case 5:
@@ -161,6 +215,11 @@ export default function WizardScreen() {
                 </button>
               ))}
             </div>
+            {matchCount !== null && (
+              <p className="text-xs text-text-secondary text-center">
+                {matchCount > 0 ? `${matchCount} matching exercises available` : "Safe fallback routine ready"}
+              </p>
+            )}
           </motion.div>
         );
     }

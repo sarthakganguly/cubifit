@@ -2,6 +2,7 @@ import Dexie, { Table } from "dexie";
 import { INITIAL_DATA } from "./initialData";
 import { sqliteService } from "./lib/sqlite";
 import { Capacitor } from "@capacitor/core";
+import { deleteMediaFile } from "./lib/filesystem";
 
 export interface Exercise {
   exercise_id: number;
@@ -66,6 +67,10 @@ export class MyDatabase extends Dexie {
     end_time: number;
     pause_duration: number;
   }>;
+  metadata!: Table<{
+    key: string;
+    value: any;
+  }, string>;
 
   constructor() {
     super("ExerciseLibDB");
@@ -91,7 +96,7 @@ export class MyDatabase extends Dexie {
   }
 }
 
-export const db = new (MyDatabase as any)();
+export const db = new MyDatabase();
 /**
  * PHASE 2: SQLite SYNC LOGIC
  * This ensures data is saved to native SQLite to prevent iOS/Android storage eviction.
@@ -127,6 +132,18 @@ export async function mirrorToSQLite(tableName: string, data: any | any[]) {
   }
 }
 
+export async function mirrorDeleteFromSQLite(tableName: string, whereClause: string, values: any[] = []) {
+  if (Capacitor.getPlatform() === "web") return;
+
+  try {
+    const sqlite = sqliteService.getDatabase();
+    await sqlite.run(`DELETE FROM ${tableName} WHERE ${whereClause}`, values);
+    await sqliteService.saveWebStore();
+  } catch (e) {
+    console.error(`SQLite delete failed for table ${tableName}`, e);
+  }
+}
+
 async function syncToSQLite() {
   // Sync all primary tables using the centralized mirroring utility
   const exercises = await db.exercises.toArray();
@@ -137,6 +154,9 @@ async function syncToSQLite() {
 
   const lists = await db.workout_lists.toArray();
   await mirrorToSQLite("workout_lists", lists);
+
+  const listExercises = await db.workout_list_exercises.toArray();
+  await mirrorToSQLite("workout_list_exercises", listExercises);
 
   const logs = await db.workout_logs.toArray();
   await mirrorToSQLite("workout_logs", logs);
@@ -191,6 +211,12 @@ async function restoreFromSQLite() {
       ...l,
       is_draft: !!l.is_draft
     })));
+  }
+
+  // 3b. Restore List Exercises
+  const resListEx = await sqlite.query("SELECT * FROM workout_list_exercises");
+  if (resListEx.values) {
+    await db.workout_list_exercises.bulkPut(resListEx.values);
   }
 
   // 4. Restore Logs
@@ -303,7 +329,41 @@ export async function initializeDatabase() {
   }
 }
 
+export async function verifyAndRecordActiveTimestamp(): Promise<boolean> {
+  const now = Date.now();
+  try {
+    const entry = await db.metadata.get("last_active_timestamp");
+    if (entry && typeof entry.value === "number") {
+      // Detect backwards clock jump (more than 2 minutes)
+      if (now < entry.value - 120000) {
+        return false;
+      }
+    }
+    await db.metadata.put({ key: "last_active_timestamp", value: now });
+    return true;
+  } catch (e) {
+    return true;
+  }
+}
+
 export async function flushDatabase() {
+  // 0. Clean up native media files to avoid orphaned storage
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const allExercises = await db.exercises.toArray();
+      for (const ex of allExercises) {
+        if (typeof ex.image_url === "string" && ex.image_url.startsWith("file://")) {
+          await deleteMediaFile(ex.image_url);
+        }
+        if (typeof ex.video_link === "string" && ex.video_link.startsWith("file://")) {
+          await deleteMediaFile(ex.video_link);
+        }
+      }
+    } catch (e) {
+      console.warn("Failed to clean up physical media files on flush", e);
+    }
+  }
+
   // 1. Clear IndexedDB tables
   await db.transaction("rw", [db.users, db.workout_lists, db.workout_list_exercises, db.workout_logs], async () => {
     await db.users.clear();

@@ -4,7 +4,7 @@ import { useAuthStore } from "../store";
 import { db, mirrorToSQLite } from "../db";
 import { Lock, User, Key, ArrowLeft, Eye, EyeOff, CheckCircle2, Fingerprint } from "lucide-react";
 import { hashPassword } from "../lib/utils";
-import { getBiometricEnabledUser, authenticateBiometric } from "../lib/biometrics";
+import { getBiometricEnabledUser, authenticateBiometric, disableBiometric } from "../lib/biometrics";
 import { Capacitor } from "@capacitor/core";
 
 type AuthMode = "signin" | "signup" | "passkey" | "forgot" | "reset";
@@ -30,8 +30,9 @@ export default function AuthScreen() {
   const handleVerifyPasskey = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    const cleanUsername = username.trim().toLowerCase();
     try {
-      const userRecord = await db.users.where("username").equals(username).first();
+      const userRecord = await db.users.where("username").equals(cleanUsername).first();
       if (userRecord && userRecord.passkey === passkey.trim().toUpperCase()) {
         setMode("reset");
       } else {
@@ -47,9 +48,10 @@ export default function AuthScreen() {
     setError("");
     if (newPassword !== confirmNewPassword) return setError("Passwords do not match");
     if (newPassword.length < 6) return setError("Password must be at least 6 characters");
+    const cleanUsername = username.trim().toLowerCase();
 
     try {
-      const userRecord = await db.users.where("username").equals(username).first();
+      const userRecord = await db.users.where("username").equals(cleanUsername).first();
       if (userRecord) {
         const hashedPassword = await hashPassword(newPassword);
         await db.users.update(userRecord.id!, { password: hashedPassword });
@@ -60,6 +62,10 @@ export default function AuthScreen() {
             await mirrorToSQLite("users", updated);
           }
         }
+
+        // Edge Case Mitigation: Invalidate stale biometric credentials in Keychain
+        await disableBiometric();
+        setBiometricUser(null);
 
         alert("Password updated successfully! Please sign in with your new password.");
         setMode("signin");
@@ -115,16 +121,17 @@ export default function AuthScreen() {
 
   const generatePasskey = () => {
     const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    let result = "";
-    for (let i = 0; i < 16; i++) result += chars.charAt(Math.floor(Math.random() * chars.length));
-    return result;
+    const randomBytes = new Uint8Array(16);
+    crypto.getRandomValues(randomBytes);
+    return Array.from(randomBytes, (b) => chars[b % chars.length]).join("");
   };
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    const cleanUsername = username.trim().toLowerCase();
     try {
-      const userRecord = await db.users.where("username").equals(username).first();
+      const userRecord = await db.users.where("username").equals(cleanUsername).first();
       const hashedInput = await hashPassword(password);
       if (userRecord && userRecord.password === hashedInput) {
         setUser({ username: userRecord.username, isPremium: userRecord.is_premium, trialStartDate: userRecord.created_at });
@@ -141,14 +148,23 @@ export default function AuthScreen() {
     setError("");
     if (password !== confirmPassword) return setError("Passwords do not match");
     if (password.length < 6) return setError("Too short");
+    const cleanUsername = username.trim().toLowerCase();
 
     try {
-      const existing = await db.users.where("username").equals(username).first();
+      const existing = await db.users.where("username").equals(cleanUsername).first();
       if (existing) return setError("User exists");
 
       const hashedPassword = await hashPassword(password);
       const newPasskey = generatePasskey();
-      await db.users.add({ username, password: hashedPassword, passkey: newPasskey, created_at: Date.now(), is_premium: false });
+      const newUserId = await db.users.add({ username: cleanUsername, password: hashedPassword, passkey: newPasskey, created_at: Date.now(), is_premium: false });
+      
+      if (Capacitor.isNativePlatform()) {
+        const createdUser = await db.users.get(newUserId);
+        if (createdUser) {
+          await mirrorToSQLite("users", createdUser);
+        }
+      }
+
       setGeneratedPasskey(newPasskey);
       setMode("passkey");
     } catch (err: unknown) { 
@@ -228,7 +244,8 @@ export default function AuthScreen() {
                   <div className="font-mono text-xl font-bold text-primary break-all">{generatedPasskey}</div>
                 </div>
                 <button onClick={async () => {
-                  const userRecord = await db.users.where("username").equals(username).first();
+                  const cleanUsername = username.trim().toLowerCase();
+                  const userRecord = await db.users.where("username").equals(cleanUsername).first();
                   if (userRecord) setUser({ username: userRecord.username, isPremium: userRecord.is_premium, trialStartDate: userRecord.created_at });
                 }} className="w-full bg-primary text-white font-bold py-3 rounded-xl">I've Stored It, Let's Go</button>
               </motion.div>

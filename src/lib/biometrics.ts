@@ -12,9 +12,7 @@ const BIOMETRIC_USER_KEY = "cubifit_biometric_user";
  */
 export async function isBiometricAvailable(): Promise<boolean> {
   if (!Capacitor.isNativePlatform()) {
-    // For web / dev environment, we simulate that biometrics are available
-    // if a user has previously enabled it.
-    return true;
+    return false;
   }
 
   try {
@@ -43,17 +41,19 @@ export async function enableBiometric(username: string, password: string): Promi
   }
 
   // 2. Save credentials
-  if (Capacitor.isNativePlatform()) {
-    try {
-      await NativeBiometric.setCredentials({
-        username,
-        password,
-        server: BIOMETRIC_SERVER,
-      });
-    } catch (err) {
-      console.error("Failed to set native biometric credentials:", err);
-      throw new Error("Failed to configure secure biometric storage.");
-    }
+  if (!Capacitor.isNativePlatform()) {
+    throw new Error("Biometric authentication is only supported on native mobile devices.");
+  }
+
+  try {
+    await NativeBiometric.setCredentials({
+      username,
+      password,
+      server: BIOMETRIC_SERVER,
+    });
+  } catch (err) {
+    console.error("Failed to set native biometric credentials:", err);
+    throw new Error("Failed to configure secure biometric storage.");
   }
 
   // 3. Save reference in localStorage to flag that biometrics are enabled on this device
@@ -122,9 +122,7 @@ export async function authenticateBiometric(): Promise<{ username: string; passw
       console.error("Native biometric authentication failed:", err);
       return null;
     }
-  } else {
-    // Web Simulation: Wait 1 second to simulate biometric prompt
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    return { username: storedUser };
   }
+
+  return null;
 }

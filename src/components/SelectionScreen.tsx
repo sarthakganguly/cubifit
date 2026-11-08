@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -89,6 +89,7 @@ const FilterPanel = ({ filters, setFilters, muscles, t }: FilterPanelProps) => {
 
 // --- SUB-COMPONENT: Exercise Card (Keep existing) ---
 interface ExerciseCardProps {
+  key?: React.Key;
   exercise: Exercise;
   inQueue: boolean;
   onAdd: (ex: Exercise) => void;

@@ -8,10 +8,8 @@ import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, us
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, horizontalListSortingStrategy, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { db, mirrorToSQLite } from "../db";
-import { sqliteService } from "../lib/sqlite";
-import { Capacitor } from "@capacitor/core";
 
-function SortableExerciseItem({ queueItem, onRemove }: { queueItem: QueueItem; onRemove: () => void }) {
+function SortableExerciseItem({ queueItem, onRemove }: { key?: string; queueItem: QueueItem; onRemove: () => void }) {
   const { t } = useTranslation();
   const { cardFontSize } = useUIStore();
   const exercise = queueItem.exercise;

@@ -1,153 +1,137 @@
-Cubifit 🏋️‍♂️
-==============
+# Cubifit 🏋️‍♂️
 
-Cubifit is a professional, **privacy-first**, local-centric fitness application built for high performance and offline-first workout management. It allows users to build, customize, and execute workouts directly in the browser with zero cloud dependencies.
+> **Professional, privacy-first, offline-first micro-workout application for desk workers.**  
+> Built for zero cloud dependencies, instant local responsiveness, and complete data autonomy.
 
-🌟 Key Features
----------------
+---
+
+## 🌟 Key Features
 
 ### 🧠 Intelligent Workout Generation
-
--   **Wizard Mode**: A multi-step guided experience to generate workouts based on equipment (Chair, Desk, Wall), noise constraints, energy levels, and time availability.
-
-    -   **Smart Filtering**: Browse the exercise library with debounced search and deep filtering by muscle group, intensity, and sweat factor.
+- **Wizard Mode**: Guided multi-step routine builder factoring in office equipment (`Chair`, `Desk`, `Wall`, `Freehand`), noise constraints, energy levels, and time commitments (5, 10, or 15 minutes).
+- **Smart Filtering**: Full exercise library with real-time debounced search, difficulty rating, sweat factor, and indexed muscle group isolation.
 
 ### ⚡ Professional Workout Execution
+- **Isolated 60fps Timer**: Custom-engineered timer sub-component that isolates high-frequency DOM updates, preventing parent re-renders and maintaining smooth video playback with minimal battery draw.
+- **Dynamic Queue**: Touch-friendly drag-and-drop reordering powered by `@dnd-kit`.
+- **Background Notifications**: Native local notifications prevent mobile operating system timer freezing when the device is locked or backgrounded.
+- **Haptic & Screen Wake**: Native physical haptic pulses on interval completion with automatic screen keep-awake.
 
--   **High-Performance Timer**: A custom-engineered 60fps timer component designed to prevent unnecessary UI re-renders, ensuring smooth video playback and minimal battery drain on mobile devices.
+### 🔒 Security, Privacy & Local Auth
+- **Zero-Cloud Architecture**: 100% of workouts, logs, profiles, and media remain on your device. Zero analytics, zero telemetry.
+- **Secure Local Auth**: Passwords hashed using industry-standard `SHA-256` via the Web Crypto API.
+- **16-Character Passkey Recovery**: Cryptographically secure, offline account recovery passkey.
+- **Native Biometrics**: Hardware FaceID / TouchID support via native device Keystore / Keychain.
+- **Full Data Portability**: Integrated client-side JSON export tool for manual backups and migration.
 
-    -   **Dynamic Queue**: Drag-and-drop reordering of exercises using @dnd-kit to build the perfect routine.
+### 🎨 Personalization & Theming
+- **Local Media Manager**: Upload custom demonstration images and videos (stored natively as Blobs on Web, and native sandboxed Filesystem on Mobile).
+- **Dynamic Theming**: Full dark/light mode toggle with custom CSS variable controls and zero flash of unstyled content (FOUC).
 
-    -   **Workout Logs**: Automatic tracking of completed sessions, total duration, and pause times.
+---
 
-### 🎨 Advanced Personalization
+## 🛠 Tech Stack
 
--   **Local Media Manager**: Upload custom images or videos for any exercise. Files are stored natively as Blobs in IndexedDB for maximum performance and minimum memory footprint.
+| Layer | Technology |
+|---|---|
+| **Framework** | [React 19](https://react.dev/) |
+| **Routing** | [React Router 6](https://reactrouter.com/) |
+| **Styling** | [Tailwind CSS 4](https://tailwindcss.com/) |
+| **State Management** | [Zustand](https://github.com/pmndrs%2Fzustand) (Atomic UI, Auth, and Workout stores) |
+| **Primary Database (UI)** | [Dexie.js](https://dexie.org/) (Reactive IndexedDB wrapper with `useLiveQuery`) |
+| **Durable Backup Database (Mobile)** | [Capacitor SQLite](https://github.com/capacitor-community/sqlite) |
+| **Mobile Runtime** | [Capacitor 6](https://capacitorjs.com/) (iOS & Android) |
+| **Animations & Icons** | [Motion](https://motion.dev/) & [Lucide React](https://lucide.dev/) |
+| **Drag & Drop** | [@dnd-kit](https://dndkit.com/) |
 
-    -   **Dynamic Theming**: Full control over brand colors and UI text scaling with a built-in mechanism to prevent "White Flash" (FOUC) on page loads.
+---
 
-    -   **Advanced Mode**: Toggle experimental features and low-level media management.
+## 🚀 Getting Started (Docker)
 
-### 🔒 Security & Privacy
-
--   **Zero-Cloud Architecture**: No data ever leaves your device. All workouts, logs, and credentials stay in your browser's IndexedDB.
-
-    -   **Secure Local Auth**: Passwords are secured using industry-standard **SHA-256 hashing** via the Web Crypto API.
-
-    -   **Data Portability**: Integrated JSON Export/Backup tools for manual device-to-device migration.
-
-* * * * *
-
-🛠 Tech Stack
--------------
-
--   **Framework**: [React 19](https://www.google.com/url?sa=E&q=https%3A%2F%2Freact.dev%2F)
-
-    -   **Routing**: [React Router 6](https://www.google.com/url?sa=E&q=https%3A%2F%2Freactrouter.com%2F) (Native history and deep linking)
-
-    -   **Styling**: [Tailwind CSS 4](https://www.google.com/url?sa=E&q=https%3A%2F%2Ftailwindcss.com%2F)
-
-    -   **State**: [Zustand](https://www.google.com/url?sa=E&q=https%3A%2F%2Fgithub.com%2Fpmndrs%2Fzustand) (Atomic stores for UI, Auth, and Workouts)
-
-    -   **Database**: [Dexie.js](https://www.google.com/url?sa=E&q=https%3A%2F%2Fdexie.org%2F) (High-level IndexedDB wrapper)
-
-    -   **Animations**: [Motion](https://www.google.com/url?sa=E&q=https%3A%2F%2Fmotion.dev%2F)
-
-    -   **Icons**: [Lucide React](https://www.google.com/url?sa=E&q=https%3A%2F%2Flucide.dev%2F)
-
-* * * * *
-
-🚀 Getting Started (Docker)
----------------------------
-
-Cubifit is fully dockerized for a seamless development experience.
+Cubifit is fully containerized. To keep your host machine clean, **all execution must take place inside Docker**.
 
 ### Prerequisites
+- Docker and Docker Compose installed.
 
--   Docker and Docker Compose installed.
+### Quick Start
+```bash
+# 1. Clone the repository and enter directory
+cd cubifit
 
-### Installation & Execution
+# 2. Start the development server
+docker compose up -d
 
--   **Clone and Start**:
+# 3. Access the application in your browser
+# Open http://localhost:3000
+```
 
-    codeBash
+### Development Commands
 
-    ```
-    docker-compose up -d
-    ```
+| Task | Command |
+|---|---|
+| **Start Dev Server** | `docker compose up -d` |
+| **View Live Logs** | `docker compose logs -f deskfit-dev` |
+| **Typecheck / Lint** | `docker compose run --rm deskfit-dev npm run lint` |
+| **Production Build** | `docker compose run --rm deskfit-dev npm run build` |
+| **Install New Package** | `docker compose exec deskfit-dev npm install <package>` |
+| **Stop Dev Server** | `docker compose down` |
 
-    -   **Access the App**:\
-    Open http://localhost:3000 in your browser.
+---
 
-    -   **Development Commands**:
+## 🏗 Architectural Highlights
 
-    -   Install new packages: docker-compose exec deskfit-dev npm install <package>
+### Hybrid Persistence Strategy (Dexie + Capacitor SQLite)
+To achieve production-grade durability on mobile without sacrificing browser development velocity, Cubifit employs a dual-database architecture:
+- **Primary (UI / Reactivity):** **Dexie.js (IndexedDB)** drives all frontend components. Real-time subscriptions are managed declaratively using `useLiveQuery`.
+- **Secondary (Durable Mirror):** **Capacitor SQLite** acts as a redundant persistence layer on native devices. Every insert, update, and delete is mirrored to SQLite.
+- **Eviction Resilience:** Mobile operating systems (especially iOS) aggressively evict WebView storage when device storage is low. On boot, Cubifit detects IndexedDB purges and automatically restores state from native SQLite.
+- *Reference:* [ADR-001: Hybrid Persistence Architecture](docs/decisions/ADR-001-hybrid-persistence-dexie-sqlite.md)
 
-        -   View logs: docker-compose logs -f deskfit-dev
+### Efficient Binary Media Handling
+Unlike prototypes that store Base64 strings (bloating memory by 33% and causing garbage collection spikes), Cubifit stores raw **binary Blobs** on the Web and utilizes `@capacitor/filesystem` on mobile devices.
+- *Reference:* [ADR-003: Binary Media Storage](docs/decisions/ADR-003-binary-media-storage-and-filesystem.md)
 
-* * * * *
+---
 
-🏗 Architectural Highlights
----------------------------
+## 📚 Project Documentation
 
-### Smart Database Synchronization
+Detailed project architecture and business requirements are organized in [`docs/`](docs/):
 
-The application features a "Staff Engineer" grade database initialization strategy. When initialData.ts is updated in the source code, the app automatically:
+- 📋 [**Product Requirements Document (PRD)**](docs/PRD.md) — Comprehensive business goals, user personas, monetization model, and feature specifications.
+- 📐 [**Architecture Decision Records (ADRs)**](docs/decisions/) — Historical context and technical trade-offs for core system decisions:
+  - [ADR-001: Hybrid Persistence Architecture (Dexie + SQLite)](docs/decisions/ADR-001-hybrid-persistence-dexie-sqlite.md)
+  - [ADR-002: Zero-Cloud Local Authentication & Recovery](docs/decisions/ADR-002-zero-cloud-local-authentication.md)
+  - [ADR-003: Binary Media Storage & Native Filesystem](docs/decisions/ADR-003-binary-media-storage-and-filesystem.md)
+  - [ADR-004: Isolated 60fps Timer & Background Notifications](docs/decisions/ADR-004-isolated-timer-and-native-background-notifications.md)
+- 🤖 [**AI Agent Guidelines**](docs/AGENTS.md) — Operating contract, principles, and Docker requirements for AI coding assistants.
+- 📝 [**Roadmap Tracker**](docs/TODO.md) — Current implementation milestones and feature checklist.
 
--   Detects the version change.
+---
 
-    -   Updates text descriptions and metadata for existing exercises.
-
-    -   **Protects user data** by ensuring custom-uploaded images and videos are never overwritten during a sync.
-
-### Hybrid Persistence Strategy (Dexie + SQLite)
-
-To achieve "production-grade" durability on mobile without sacrificing web development velocity, we employ a hybrid database architecture:
-
--   **Primary (UI/Reactivity)**: **Dexie.js (IndexedDB)** is used for all frontend operations. This allows us to leverage `useLiveQuery` for real-time UI updates across the app.
--   **Secondary (Durable Backup)**: **Capacitor SQLite** acts as a redundant persistence layer. Every change in IndexedDB is mirrored to a native SQLite database.
--   **Rationale**: Mobile operating systems (especially iOS) can aggressively purge WebView storage (IndexedDB) if disk space is low. Our hybrid approach detects these evictions on launch and automatically restores the user's state from the native SQLite backup, ensuring 100% data resilience while maintaining a blazing-fast React UI.
-
-### Efficient Media Storage
-
-Unlike prototypes that use Base64 strings (which bloat memory by 33% and crash browsers), Cubifit stores raw **Binary Large Objects (Blobs)**. We utilize a custom useMediaUrl hook that manages URL.createObjectURL lifecycles to prevent memory leaks.
-
-### Clean Routing & State
-
-The app uses a decoupled state architecture. Navigation is handled via a real URL router, allowing for a standard browser UX (Back/Forward buttons), while state is split into specialized stores to prevent the "God Object" anti-pattern.
-
-* * * * *
-
-🗺️ Mobile Roadmap (iOS & Android)
----------------------------------
-
-To evolve Cubifit from a web-first experience to a production-grade native application, we follow this technical roadmap. **Note:** Development remains 90% browser-based; native devices are required only for hardware-specific testing (Haptics, Background Tasks, OS-level Sleep logic).
+## 🗺️ Mobile Roadmap (iOS & Android)
 
 ### 🏗️ Phase 1: Native Foundation (Capacitor)
 - [x] **Capacitor Integration**: Initialize `@capacitor/core` and `@capacitor/cli`.
-- [x] **Platform Setup**: Add iOS and Android native projects.
-- [x] **App Assets**: Generate initial native structure.
+- [x] **Platform Setup**: Native Android and iOS projects generated.
+- [x] **App Assets**: Icon and splash screen native structure.
 
 ### 💾 Phase 2: Native Persistence & Performance
-- [x] **SQLite Adapter**: Implemented **Redundant Persistence Layer** with Capacitor SQLite (including detection & restoration).
-    - *Risk Mitigation*: The app detects IndexedDB eviction and automatically restores user data from the durable SQLite backup.
-- [x] **Simplified Media Handling**: Placeholder logic for media in SQLite sync.
-- [ ] **Filesystem API**: Store user-uploaded exercise images directly in the native filesystem to keep memory usage lean.
+- [x] **SQLite Adapter**: Redundant persistence layer with automatic eviction detection & recovery.
+- [x] **Filesystem API**: Store user-uploaded exercise media directly in native storage via `@capacitor/filesystem`.
+- [x] **Resource Cleanup**: Automated garbage collection of overwritten/deleted media files.
 
 ### ⚡ Phase 3: Hardware & OS Integration
-- [x] **Background Timer Logic**: Implemented native **Local Notifications** to mitigate background timer throttling.
-- [x] **Haptic Feedback**: Integrated physical vibrations for interval completion.
-- [x] **Keep Screen On**: Integrated `@capacitor-community/keep-awake` to prevent sleep during workouts.
-- [ ] **Biometric Auth**: Add FaceID/TouchID support for seamless local login.
+- [x] **Background Timer Logic**: Native local notifications mitigate background timer throttling.
+- [x] **Haptic Feedback**: Physical vibrations for interval completion (`@capacitor/haptics`).
+- [x] **Keep Screen On**: Screen wake lock prevents display sleep during routines (`@capacitor-community/keep-awake`).
+- [x] **Biometric Auth**: Native FaceID / TouchID biometric login (`@capgo/capacitor-native-biometric`).
 
 ### 🎨 Phase 4: Native UI/UX Polish
-- [x] **Safe Area Management**: Updated CSS and layout to handle device "Notches" and "Home Indicators" using `safe-area-inset`.
-- [x] **Back-Button Support**: Implemented hardware back-button logic for Android using `@capacitor/app`.
-- [ ] **Live Updates**: Future improvement: Configure a deployment pipeline for pushing UI fixes instantly via over-the-air updates.
+- [x] **Safe Area Management**: Device notch and home indicator padding handled via `safe-area-inset`.
+- [x] **Back-Button Support**: Hardware back-button handling for Android using `@capacitor/app`.
 
-* * * * *
+---
 
-📄 License
-----------
+## 📄 License & Privacy Notice
 
-This project is intended for internal use. All data is stored locally; clearing your browser cache/site data will delete your workout history unless you have performed a manual export.
+Cubifit is designed for local-first use. All data is stored strictly on your device. Clearing your browser cache or site data will remove workout logs unless you perform a manual JSON export via Settings.

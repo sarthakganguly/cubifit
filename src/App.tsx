@@ -1,11 +1,12 @@
-import React, { useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Routes, Route, useNavigate, useLocation, Navigate } from "react-router-dom";
 import { useUIStore, useWorkoutStore, useAuthStore } from "./store";
-import { Home, List, Play, History, Settings, LogOut } from "lucide-react";
+import { Home, List, Play, History, Settings, LogOut, Dumbbell } from "lucide-react";
 import { cn } from "./lib/utils";
 import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
+import { verifyAndRecordActiveTimestamp } from "./db";
 
 import SelectionScreen from "./components/SelectionScreen";
 import QueueScreen from "./components/QueueScreen";
@@ -27,13 +28,22 @@ export default function App() {
   
   const navigate = useNavigate();
   const location = useLocation();
+  const [clockTampered, setClockTampered] = useState(false);
+
+  useEffect(() => {
+    verifyAndRecordActiveTimestamp().then((valid) => {
+      if (!valid) setClockTampered(true);
+    });
+  }, [location.pathname]);
 
   useEffect(() => {
     // Handle Android Back Button
     if (Capacitor.isNativePlatform()) {
-      const backListener = CapApp.addListener("backButton", (data) => {
+      const backListener = CapApp.addListener("backButton", () => {
         if (location.pathname === "/") {
           CapApp.exitApp();
+        } else if (location.pathname === "/workout") {
+          window.dispatchEvent(new CustomEvent("cubifit:backbutton"));
         } else {
           navigate(-1);
         }
@@ -74,6 +84,7 @@ export default function App() {
 
   const isTrialExpired = () => {
     if (user.isPremium) return false;
+    if (clockTampered) return true;
     const now = Date.now();
     const trialEnd = user.trialStartDate + TRIAL_DAYS * 24 * 60 * 60 * 1000;
     return now > trialEnd;
@@ -102,13 +113,10 @@ export default function App() {
               <span className="hidden sm:inline">Logout</span>
             </button>
           </div>
-          <div className="flex items-center gap-3 absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-            <img
-              src="https://picsum.photos/seed/cubefit/64/64"
-              alt="CubeFit Logo"
-              className="w-9 h-9 rounded-lg shadow-sm"
-              referrerPolicy="no-referrer"
-            />
+          <div className="flex items-center gap-2.5 absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+            <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center border border-primary/20 shadow-sm">
+              <Dumbbell size={20} className="transform -rotate-45" />
+            </div>
             <h1 className="text-xl font-bold text-primary">{t("app.title")}</h1>
           </div>
           <div className="w-10 flex justify-end ml-auto">

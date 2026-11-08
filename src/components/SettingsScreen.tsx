@@ -1,8 +1,8 @@
-import { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useUIStore, useAuthStore } from "../store";
 import { Moon, Sun, Download, Upload, Database, Type, Palette, RotateCcw, ShieldOff, Settings2, Trash2, Fingerprint } from "lucide-react";
-import { db, flushDatabase } from "../db";
+import { db, flushDatabase, mirrorToSQLite } from "../db";
 import { cn } from "../lib/utils";
 import { DEFAULT_THEME, COLOR_LABELS } from "../theme";
 import MediaManager from "./MediaManager";
@@ -14,7 +14,7 @@ export default function SettingsScreen() {
   
   // Updated to specialized stores
   const { theme, toggleTheme, cardFontSize, setCardFontSize, customColors, setCustomColor, resetCustomColors, advancedMode, setAdvancedMode } = useUIStore();
-  const { user, setPremium } = useAuthStore();
+  const { user, setPremium, logout } = useAuthStore();
 
   const [biometricSupported, setBiometricSupported] = useState(false);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
@@ -45,7 +45,7 @@ export default function SettingsScreen() {
     if (!user) return;
     setBiometricError("");
     try {
-      await enableBiometric(user.username, passwordInput);
+      await enableBiometric(user.username.trim().toLowerCase(), passwordInput);
       setBiometricEnabled(true);
       setShowPasswordModal(false);
       setPasswordInput("");
@@ -94,6 +94,47 @@ export default function SettingsScreen() {
       URL.revokeObjectURL(url);
     } catch (e) {
       alert("Export failed.");
+    }
+  };
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const backup = JSON.parse(text);
+
+      if (!backup || !backup.data) {
+        alert("Invalid backup file format.");
+        return;
+      }
+
+      const { workout_logs, workout_lists, workout_list_exercises } = backup.data;
+
+      if (workout_lists && Array.isArray(workout_lists)) {
+        await db.workout_lists.bulkPut(workout_lists);
+        await mirrorToSQLite("workout_lists", workout_lists);
+      }
+
+      if (workout_list_exercises && Array.isArray(workout_list_exercises)) {
+        await db.workout_list_exercises.bulkPut(workout_list_exercises);
+        await mirrorToSQLite("workout_list_exercises", workout_list_exercises);
+      }
+
+      if (workout_logs && Array.isArray(workout_logs)) {
+        await db.workout_logs.bulkPut(workout_logs);
+        await mirrorToSQLite("workout_logs", workout_logs);
+      }
+
+      alert("Data imported successfully!");
+    } catch (err) {
+      console.error("Import failed", err);
+      alert("Failed to import backup file. Ensure it is a valid Cubifit JSON export.");
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
@@ -194,6 +235,10 @@ export default function SettingsScreen() {
             <button onClick={handleExport} className="w-full flex items-center gap-3 p-3 bg-background rounded-xl hover:bg-surface transition-colors border border-border">
               <Download size={20} className="text-text-secondary" /><span className="font-medium">Export Data</span>
             </button>
+            <button onClick={() => fileInputRef.current?.click()} className="w-full flex items-center gap-3 p-3 bg-background rounded-xl hover:bg-surface transition-colors border border-border">
+              <Upload size={20} className="text-text-secondary" /><span className="font-medium">Import Data</span>
+            </button>
+            <input type="file" ref={fileInputRef} accept=".json" onChange={handleImport} className="hidden" />
             <button onClick={handleFlushDatabase} className="w-full flex items-center gap-3 p-3 bg-error/5 rounded-xl hover:bg-error/10 transition-colors border border-error/10 text-error">
               <Trash2 size={20} /><span className="font-medium">Flush Database</span>
             </button>

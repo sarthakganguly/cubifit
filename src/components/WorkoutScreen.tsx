@@ -10,12 +10,17 @@ import { Capacitor } from "@capacitor/core";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { KeepAwake } from "@capacitor-community/keep-awake";
+import { App as CapApp } from "@capacitor/app";
 
 // --- Isolated Timer Component ---
 // Manages its own interval so the parent screen doesn't re-render 10x a second
 const TimerRing = ({ isActive, initialDuration, onComplete, t }: { isActive: boolean, initialDuration: number, onComplete: () => void, t: (key: string) => string }) => {
   const [timeLeft, setTimeLeft] = useState(initialDuration);
   const expectedEndTimeRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setTimeLeft(initialDuration);
+  }, [initialDuration]);
 
   const scheduleNotification = async (seconds: number) => {
     if (Capacitor.isNativePlatform()) {
@@ -54,22 +59,22 @@ const TimerRing = ({ isActive, initialDuration, onComplete, t }: { isActive: boo
     if (isActive) {
       expectedEndTimeRef.current = Date.now() + timeLeft * 1000;
       scheduleNotification(timeLeft);
-      
+
       const interval = setInterval(() => {
         if (!expectedEndTimeRef.current) return;
-        const remaining = Math.ceil((expectedEndTimeRef.current - Date.now()) / 1000);
-        
+        const remaining = Math.max(0, Math.ceil((expectedEndTimeRef.current - Date.now()) / 1000));
+
         if (remaining <= 0) {
           setTimeLeft(0);
           if (Capacitor.isNativePlatform()) {
-            Haptics.impact({ style: ImpactStyle.Heavy });
+            Haptics.impact({ style: ImpactStyle.Heavy }).catch((err) => console.warn("Haptics unavailable in power save", err));
           }
-          onComplete(); 
+          onComplete();
         } else {
           setTimeLeft(remaining);
         }
       }, 100);
-      
+
       return () => {
         clearInterval(interval);
         cancelNotifications();
@@ -78,7 +83,7 @@ const TimerRing = ({ isActive, initialDuration, onComplete, t }: { isActive: boo
       expectedEndTimeRef.current = null;
       cancelNotifications();
     }
-  }, [isActive, timeLeft, onComplete]);
+  }, [isActive, onComplete]);
 
   const progress = ((initialDuration - timeLeft) / initialDuration) * 100;
 
@@ -106,11 +111,12 @@ const TimerRing = ({ isActive, initialDuration, onComplete, t }: { isActive: boo
 export default function WorkoutScreen() {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { queue, clearQueue } = useWorkoutStore();
+  const { queue, clearQueue, draftName } = useWorkoutStore();
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isActive, setIsActive] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
 
   const currentExercise = queue[currentIndex]?.exercise;
   const imageUrl = useMediaUrl(currentExercise?.image_url);
@@ -121,16 +127,60 @@ export default function WorkoutScreen() {
   const pauseStartTimeRef = useRef<number | null>(null);
 
   useEffect(() => {
-    // Keep the screen on during the workout
+    // Keep the screen on during the workout (resilient catch for battery saver mode)
     if (Capacitor.isNativePlatform()) {
-      KeepAwake.keepAwake().catch(console.error);
+      KeepAwake.keepAwake().catch((err) => console.warn("KeepAwake warning", err));
     }
     return () => {
       if (Capacitor.isNativePlatform()) {
-        KeepAwake.allowSleep().catch(console.error);
+        KeepAwake.allowSleep().catch((err) => console.warn("AllowSleep warning", err));
       }
     };
   }, []);
+
+  // Mitigation 1: Auto-pause timer when mobile app moves to background
+  useEffect(() => {
+    let stateListener: any;
+    if (Capacitor.isNativePlatform()) {
+      stateListener = CapApp.addListener("appStateChange", (state) => {
+        if (!state.isActive && isActive) {
+          pauseStartTimeRef.current = Date.now();
+          setIsActive(false);
+        }
+      });
+    }
+    return () => {
+      if (stateListener && typeof stateListener.then === "function") {
+        stateListener.then((l: any) => l.remove());
+      }
+    };
+  }, [isActive]);
+
+  // Mitigation 2: Intercept Android hardware back button & window back event
+  useEffect(() => {
+    const handleBackButton = () => {
+      if (!isFinished) {
+        setIsActive(false);
+        if (!pauseStartTimeRef.current) pauseStartTimeRef.current = Date.now();
+        setShowExitConfirm(true);
+      } else {
+        navigate("/");
+      }
+    };
+
+    window.addEventListener("cubifit:backbutton", handleBackButton);
+    return () => {
+      window.removeEventListener("cubifit:backbutton", handleBackButton);
+    };
+  }, [isFinished, navigate]);
+
+  const exitWorkout = () => {
+    if (Capacitor.isNativePlatform()) {
+      LocalNotifications.cancel({ notifications: [{ id: 1 }] }).catch(console.warn);
+      KeepAwake.allowSleep().catch(console.warn);
+    }
+    navigate("/");
+  };
 
   const toggleTimer = () => {
     if (isActive) {
@@ -169,7 +219,7 @@ export default function WorkoutScreen() {
 
     try {
       const logEntry = {
-        list_name: "Custom Workout",
+        list_name: draftName.trim() || "Custom Workout",
         start_time: startTime,
         end_time: Date.now(),
         total_duration: Date.now() - startTime,
@@ -186,7 +236,19 @@ export default function WorkoutScreen() {
     }
   };
 
-  if (!currentExercise && !isFinished) return null;
+  if (!currentExercise && !isFinished) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full text-center space-y-4 p-6">
+        <p className="text-text-secondary">{t("app.empty_queue")}</p>
+        <button
+          onClick={() => navigate("/")}
+          className="bg-primary text-white px-6 py-2.5 rounded-xl font-bold hover:bg-primary/90 transition-colors shadow-sm"
+        >
+          {t("app.back_to_home")}
+        </button>
+      </div>
+    );
+  }
 
   if (isFinished) {
     return (
@@ -216,7 +278,16 @@ export default function WorkoutScreen() {
   return (
     <div className="flex flex-col h-full relative">
       <div className="flex justify-between items-center mb-6">
-        <button onClick={() => navigate("/")} className="p-2 text-text-secondary hover:bg-surface rounded-full transition-colors"><X size={24} /></button>
+        <button
+          onClick={() => {
+            setIsActive(false);
+            if (!pauseStartTimeRef.current) pauseStartTimeRef.current = Date.now();
+            setShowExitConfirm(true);
+          }}
+          className="p-2 text-text-secondary hover:bg-surface rounded-full transition-colors"
+        >
+          <X size={24} />
+        </button>
         <div className="text-sm font-medium text-text-secondary">Exercise {currentIndex + 1} of {queue.length}</div>
         <div className="w-10"></div>
       </div>
@@ -261,6 +332,43 @@ export default function WorkoutScreen() {
           </motion.div>
         </AnimatePresence>
       </div>
+
+      <AnimatePresence>
+        {showExitConfirm && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-surface rounded-3xl p-6 w-full max-w-sm shadow-2xl border border-border text-center"
+            >
+              <h3 className="text-xl font-bold mb-2">Leave Workout?</h3>
+              <p className="text-text-secondary text-sm mb-6">Your progress for this workout will not be saved.</p>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => {
+                    setShowExitConfirm(false);
+                    if (pauseStartTimeRef.current) {
+                      setTotalPauseTime((prev) => prev + (Date.now() - pauseStartTimeRef.current!));
+                      pauseStartTimeRef.current = null;
+                    }
+                    setIsActive(true);
+                  }}
+                  className="flex-1 py-3 px-4 bg-surface text-text-primary rounded-xl font-bold hover:bg-border transition-colors border border-border text-sm"
+                >
+                  Resume
+                </button>
+                <button
+                  onClick={exitWorkout}
+                  className="flex-1 py-3 px-4 bg-error text-white rounded-xl font-bold hover:bg-error/90 transition-colors shadow-lg text-sm"
+                >
+                  Leave
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
