@@ -63,6 +63,10 @@ export default function SettingsScreen() {
           is_premium: false,
           license_key: undefined,
         });
+        const updated = await db.users.get(dbUser.id!);
+        if (updated) {
+          await mirrorToSQLite("users", updated);
+        }
         setPremium(false);
         alert("Premium status reset!");
       }
@@ -114,19 +118,37 @@ export default function SettingsScreen() {
 
       const { workout_logs, workout_lists, workout_list_exercises } = backup.data;
 
+      // Validate and sanitize workout_lists
       if (workout_lists && Array.isArray(workout_lists)) {
-        await db.workout_lists.bulkPut(workout_lists);
-        await mirrorToSQLite("workout_lists", workout_lists);
+        const validLists = workout_lists.filter(
+          (l) => l && typeof l.list_name === "string" && typeof l.created_at === "number"
+        );
+        if (validLists.length > 0) {
+          await db.workout_lists.bulkPut(validLists);
+          await mirrorToSQLite("workout_lists", validLists);
+        }
       }
 
+      // Validate and sanitize workout_list_exercises
       if (workout_list_exercises && Array.isArray(workout_list_exercises)) {
-        await db.workout_list_exercises.bulkPut(workout_list_exercises);
-        await mirrorToSQLite("workout_list_exercises", workout_list_exercises);
+        const validListExs = workout_list_exercises.filter(
+          (le) => le && typeof le.list_id === "number" && typeof le.exercise_id === "number" && typeof le.position === "number"
+        );
+        if (validListExs.length > 0) {
+          await db.workout_list_exercises.bulkPut(validListExs);
+          await mirrorToSQLite("workout_list_exercises", validListExs);
+        }
       }
 
+      // Validate and sanitize workout_logs
       if (workout_logs && Array.isArray(workout_logs)) {
-        await db.workout_logs.bulkPut(workout_logs);
-        await mirrorToSQLite("workout_logs", workout_logs);
+        const validLogs = workout_logs.filter(
+          (log) => log && typeof log.list_name === "string" && typeof log.start_time === "number" && typeof log.total_duration === "number"
+        );
+        if (validLogs.length > 0) {
+          await db.workout_logs.bulkPut(validLogs);
+          await mirrorToSQLite("workout_logs", validLogs);
+        }
       }
 
       alert("Data imported successfully!");

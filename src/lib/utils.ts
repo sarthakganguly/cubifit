@@ -7,29 +7,30 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-// Native browser password hashing (SHA-256) with fallback for insecure contexts
+const APP_SALT = "cubifit_salt_v1_";
+
+// Native password hashing (salted SHA-256) with fallback for non-secure contexts
 export async function hashPassword(password: string): Promise<string> {
-  // 1. Check if we have the secure Web Crypto API
-  if (window.isSecureContext && crypto.subtle) {
-    const msgBuffer = new TextEncoder().encode(password);
-    const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+  const saltedPassword = APP_SALT + password;
+
+  // 1. Check if we have the Web Crypto API (supported in all modern browsers, Capacitor, and Node)
+  if (typeof crypto !== "undefined" && crypto.subtle) {
+    const msgBuffer = new TextEncoder().encode(saltedPassword);
+    const hashBuffer = await crypto.subtle.digest("SHA-256", msgBuffer);
     const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+    return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
-  // 2. Fallback for insecure contexts (e.g., accessing via IP over HTTP)
+  // 2. Fallback for environments where Web Crypto is disabled
   console.warn(
-    "Security Warning: You are accessing the app over an insecure connection (non-HTTPS and non-localhost). " +
-    "The Web Crypto API is disabled by the browser. Falling back to a basic hash for development/prototyping."
+    "Security Warning: Web Crypto API is unavailable in this environment. Falling back to development hash."
   );
 
-  // Simple non-cryptographic hash (sdbm) for development purposes only
   let hash = 0;
-  for (let i = 0; i < password.length; i++) {
-    hash = password.charCodeAt(i) + (hash << 6) + (hash << 16) - hash;
+  for (let i = 0; i < saltedPassword.length; i++) {
+    hash = saltedPassword.charCodeAt(i) + (hash << 6) + (hash << 16) - hash;
   }
-  // Return as a hex string with a prefix to distinguish it from SHA-256
-  return 'insecure-' + (hash >>> 0).toString(16);
+  return "dev-" + (hash >>> 0).toString(16);
 }
 
 // Memory-safe hook for rendering Blobs/Files in IndexedDB

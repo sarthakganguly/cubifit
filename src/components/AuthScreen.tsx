@@ -18,7 +18,6 @@ export default function AuthScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [generatedPasskey, setGeneratedPasskey] = useState("");
-  const [resetUsername, setResetUsername] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
 
@@ -147,7 +146,7 @@ export default function AuthScreen() {
     e.preventDefault();
     setError("");
     if (password !== confirmPassword) return setError("Passwords do not match");
-    if (password.length < 6) return setError("Too short");
+    if (password.length < 6) return setError("Password must be at least 6 characters");
     const cleanUsername = username.trim().toLowerCase();
 
     try {
@@ -198,6 +197,9 @@ export default function AuthScreen() {
                  <div className="relative">
                   <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-text-secondary" size={18} />
                   <input type={showPassword ? "text" : "password"} required className={inputClasses} placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-text-secondary hover:text-text-primary p-1">
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
                 </div>
                 <div className="flex justify-end text-xs">
                   <button 
@@ -231,8 +233,17 @@ export default function AuthScreen() {
                   <User className="absolute left-4 top-1/2 -translate-y-1/2 text-text-secondary" size={18} />
                   <input type="text" required className={inputClasses} placeholder="Choose Username" value={username} onChange={(e) => setUsername(e.target.value)} />
                 </div>
-                <input type="password" required className={inputClasses} placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
-                <input type="password" required className={inputClasses} placeholder="Confirm Password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+                <div className="relative">
+                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-text-secondary" size={18} />
+                  <input type={showPassword ? "text" : "password"} required className={inputClasses} placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-text-secondary hover:text-text-primary p-1">
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+                <div className="relative">
+                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-text-secondary" size={18} />
+                  <input type={showPassword ? "text" : "password"} required className={inputClasses} placeholder="Confirm Password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+                </div>
                 {error && <p className="text-error text-xs">{error}</p>}
                 <button type="submit" className="w-full bg-primary text-white font-bold py-3 rounded-xl">Sign Up</button>
                 <button type="button" onClick={() => setMode("signin")} className="w-full text-sm text-text-secondary text-center">Back to Sign In</button>
@@ -304,25 +315,6 @@ export default function AuthScreen() {
             )}
           </AnimatePresence>
       </motion.div>
-
-      {isVerifyingBiometric && !Capacitor.isNativePlatform() && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="bg-surface rounded-3xl p-8 w-full max-w-xs shadow-2xl border border-border text-center flex flex-col items-center"
-          >
-            <div className="relative w-24 h-24 mb-6 flex items-center justify-center">
-              <div className="absolute inset-0 bg-primary/10 rounded-full animate-ping"></div>
-              <div className="relative bg-primary/20 p-6 rounded-full text-primary">
-                <Fingerprint size={48} className="animate-pulse" />
-              </div>
-            </div>
-            <h3 className="text-lg font-bold mb-1">Biometric Sign In</h3>
-            <p className="text-sm text-text-secondary">Scanning Face / Fingerprint...</p>
-          </motion.div>
-        </div>
-      )}
     </div>
   );
 }

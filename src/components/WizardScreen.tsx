@@ -115,10 +115,21 @@ export default function WizardScreen() {
         }
       }
 
+      if (routinePool.length === 0) {
+        console.warn("No exercises available to assemble routine.");
+        return;
+      }
+
       const targetDurationSec = timeToUse * 60;
       let currentDuration = 0;
       const selectedExercises: Exercise[] = [];
-      const shuffled = [...routinePool].sort(() => 0.5 - Math.random());
+
+      // Fisher-Yates unbiased shuffle
+      const shuffled = [...routinePool];
+      for (let j = shuffled.length - 1; j > 0; j--) {
+        const randIndex = Math.floor(Math.random() * (j + 1));
+        [shuffled[j], shuffled[randIndex]] = [shuffled[randIndex], shuffled[j]];
+      }
 
       const exerciseUsage = new Map<number, number>();
       let i = 0;

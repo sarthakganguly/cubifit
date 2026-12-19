@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useWorkoutStore } from "../store";
@@ -14,13 +14,31 @@ import { App as CapApp } from "@capacitor/app";
 
 // --- Isolated Timer Component ---
 // Manages its own interval so the parent screen doesn't re-render 10x a second
-const TimerRing = ({ isActive, initialDuration, onComplete, t }: { isActive: boolean, initialDuration: number, onComplete: () => void, t: (key: string) => string }) => {
+const TimerRing = ({ 
+  timerKey, 
+  isActive, 
+  initialDuration, 
+  onComplete, 
+  t 
+}: { 
+  timerKey: string;
+  isActive: boolean; 
+  initialDuration: number; 
+  onComplete: () => void; 
+  t: (key: string) => string; 
+}) => {
   const [timeLeft, setTimeLeft] = useState(initialDuration);
   const expectedEndTimeRef = useRef<number | null>(null);
+  const onCompleteRef = useRef(onComplete);
 
   useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
+  // Reset timer on initialDuration change or when exercise key advances
+  useEffect(() => {
     setTimeLeft(initialDuration);
-  }, [initialDuration]);
+  }, [initialDuration, timerKey]);
 
   const scheduleNotification = async (seconds: number) => {
     if (Capacitor.isNativePlatform()) {
@@ -69,7 +87,7 @@ const TimerRing = ({ isActive, initialDuration, onComplete, t }: { isActive: boo
           if (Capacitor.isNativePlatform()) {
             Haptics.impact({ style: ImpactStyle.Heavy }).catch((err) => console.warn("Haptics unavailable in power save", err));
           }
-          onComplete();
+          onCompleteRef.current?.();
         } else {
           setTimeLeft(remaining);
         }
@@ -83,9 +101,9 @@ const TimerRing = ({ isActive, initialDuration, onComplete, t }: { isActive: boo
       expectedEndTimeRef.current = null;
       cancelNotifications();
     }
-  }, [isActive, onComplete]);
+  }, [isActive, timerKey]);
 
-  const progress = ((initialDuration - timeLeft) / initialDuration) * 100;
+  const progress = initialDuration > 0 ? ((initialDuration - timeLeft) / initialDuration) * 100 : 100;
 
   return (
     <div className="relative w-48 h-48 mx-auto mb-8">
@@ -118,11 +136,12 @@ export default function WorkoutScreen() {
   const [isFinished, setIsFinished] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
 
-  const currentExercise = queue[currentIndex]?.exercise;
+  const currentQueueItem = queue[currentIndex];
+  const currentExercise = currentQueueItem?.exercise;
   const imageUrl = useMediaUrl(currentExercise?.image_url);
   const videoUrl = useMediaUrl(currentExercise?.video_link);
   
-  const [startTime] = useState(Date.now());
+  const [startTime, setStartTime] = useState<number | null>(null);
   const [totalPauseTime, setTotalPauseTime] = useState(0);
   const pauseStartTimeRef = useRef<number | null>(null);
 
@@ -187,6 +206,9 @@ export default function WorkoutScreen() {
       pauseStartTimeRef.current = Date.now();
       setIsActive(false);
     } else {
+      if (!startTime) {
+        setStartTime(Date.now());
+      }
       if (pauseStartTimeRef.current) {
         setTotalPauseTime((prev) => prev + (Date.now() - pauseStartTimeRef.current!));
         pauseStartTimeRef.current = null;
@@ -195,16 +217,7 @@ export default function WorkoutScreen() {
     }
   };
 
-  const handleNext = () => {
-    if (currentIndex < queue.length - 1) {
-      setCurrentIndex((prev) => prev + 1);
-      setIsActive(true); 
-    } else {
-      finishWorkout();
-    }
-  };
-
-  const finishWorkout = async () => {
+  const finishWorkout = useCallback(async () => {
     setIsActive(false);
     setIsFinished(true);
 
@@ -218,11 +231,12 @@ export default function WorkoutScreen() {
     }
 
     try {
+      const effectiveStartTime = startTime || Date.now();
       const logEntry = {
         list_name: draftName.trim() || "Custom Workout",
-        start_time: startTime,
+        start_time: effectiveStartTime,
         end_time: Date.now(),
-        total_duration: Date.now() - startTime,
+        total_duration: Date.now() - effectiveStartTime,
         pause_duration: totalPauseTime,
       };
 
@@ -234,7 +248,16 @@ export default function WorkoutScreen() {
     } catch (e) {
       console.error(e);
     }
-  };
+  }, [startTime, draftName, totalPauseTime]);
+
+  const handleNext = useCallback(() => {
+    if (currentIndex < queue.length - 1) {
+      setCurrentIndex((prev) => prev + 1);
+      setIsActive(true); 
+    } else {
+      finishWorkout();
+    }
+  }, [currentIndex, queue.length, finishWorkout]);
 
   if (!currentExercise && !isFinished) {
     return (
@@ -262,7 +285,7 @@ export default function WorkoutScreen() {
           <div className="flex justify-between items-center">
             <span className="text-text-secondary">Total Time</span>
             <span className="font-bold text-lg">
-              {Math.floor((Date.now() - startTime) / 60000)}m {Math.floor(((Date.now() - startTime) % 60000) / 1000)}s
+              {Math.floor((Date.now() - (startTime || Date.now())) / 60000)}m {Math.floor(((Date.now() - (startTime || Date.now())) % 60000) / 1000)}s
             </span>
           </div>
           <div className="flex justify-between items-center">
@@ -270,7 +293,10 @@ export default function WorkoutScreen() {
             <span className="font-bold text-lg">{Math.floor(totalPauseTime / 1000)}s</span>
           </div>
         </div>
-        <button onClick={() => { clearQueue(); navigate("/history"); }} className="w-full bg-primary text-white py-4 rounded-xl font-bold text-lg hover:bg-primary/90 transition-colors">{t("app.back_to_home")}</button>
+        <div className="flex flex-col gap-3 w-full">
+          <button onClick={() => { clearQueue(); navigate("/"); }} className="w-full bg-primary text-white py-4 rounded-xl font-bold text-lg hover:bg-primary/90 transition-colors shadow-lg">{t("app.back_to_home")}</button>
+          <button onClick={() => { clearQueue(); navigate("/history"); }} className="w-full bg-surface text-text-primary py-3 rounded-xl font-semibold border border-border hover:bg-border transition-colors">View Workout History</button>
+        </div>
       </motion.div>
     );
   }
@@ -295,7 +321,7 @@ export default function WorkoutScreen() {
       <div className="flex-1 flex flex-col items-center justify-center">
         <AnimatePresence mode="wait">
           <motion.div
-            key={currentExercise.exercise_id}
+            key={currentQueueItem?.id || `item-${currentIndex}`}
             initial={{ x: 100, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -100, opacity: 0 }}
             transition={{ type: "spring", stiffness: 300, damping: 30 }}
             className="w-full max-w-sm bg-surface rounded-3xl shadow-xl border border-border overflow-hidden"
@@ -314,6 +340,7 @@ export default function WorkoutScreen() {
 
               {/* ISOLATED TIMER: Parent screen no longer re-renders 10x per second */}
               <TimerRing 
+                timerKey={currentQueueItem?.id || `timer-${currentIndex}`}
                 isActive={isActive} 
                 initialDuration={currentExercise.duration_sec} 
                 onComplete={handleNext} 

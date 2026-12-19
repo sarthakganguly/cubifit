@@ -241,10 +241,14 @@ async function restoreFromSQLite() {
   const resET = await sqlite.query("SELECT * FROM exercise_tags");
   if (resET.values) await db.exercise_tags.bulkPut(resET.values);
 
-  // 6. Restore Metadata to prevent re-sync
-  const resMeta = await sqlite.query("SELECT * FROM metadata WHERE key = 'data_pack_version'");
+  // 6. Restore Metadata to prevent re-sync & preserve timestamps
+  const resMeta = await sqlite.query("SELECT * FROM metadata");
   if (resMeta.values && resMeta.values.length > 0) {
-    await db.metadata.put({ key: "data_pack_version", value: parseInt(resMeta.values[0].value) });
+    for (const item of resMeta.values) {
+      const numVal = Number(item.value);
+      const parsedValue = !isNaN(numVal) ? numVal : item.value;
+      await db.metadata.put({ key: item.key, value: parsedValue });
+    }
   }
 }
 
@@ -364,12 +368,13 @@ export async function flushDatabase() {
     }
   }
 
-  // 1. Clear IndexedDB tables
-  await db.transaction("rw", [db.users, db.workout_lists, db.workout_list_exercises, db.workout_logs], async () => {
+  // 1. Clear IndexedDB tables and timestamp metadata
+  await db.transaction("rw", [db.users, db.workout_lists, db.workout_list_exercises, db.workout_logs, db.metadata], async () => {
     await db.users.clear();
     await db.workout_lists.clear();
     await db.workout_list_exercises.clear();
     await db.workout_logs.clear();
+    await db.metadata.delete("last_active_timestamp");
   });
 
   // 2. Clear SQLite tables (only on native)
@@ -380,9 +385,17 @@ export async function flushDatabase() {
       await sqlite.run("DELETE FROM workout_lists");
       await sqlite.run("DELETE FROM workout_list_exercises");
       await sqlite.run("DELETE FROM workout_logs");
+      await sqlite.run("DELETE FROM metadata WHERE key = 'last_active_timestamp'");
       await sqliteService.saveWebStore();
     } catch (e) {
       console.error("Failed to flush SQLite tables", e);
     }
+  }
+
+  // 3. Clear auth, biometric & queue localStorage artifacts
+  if (typeof window !== "undefined") {
+    localStorage.removeItem("cubifit-auth-storage");
+    localStorage.removeItem("cubifit-workout-storage");
+    localStorage.removeItem("cubifit_biometric_user");
   }
 }

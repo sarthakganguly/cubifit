@@ -27,10 +27,12 @@ function SortableExerciseItem({ queueItem, onRemove }: { key?: string; queueItem
         <button onClick={onRemove} className="p-1 text-error hover:bg-error/10 rounded-lg transition-colors"><Trash2 size={18} /></button>
       </div>
       <div className="w-full h-1/3 bg-border rounded-xl flex items-center justify-center relative overflow-hidden flex-shrink-0">
-        {videoUrl ? (
-          <video src={videoUrl} autoPlay loop muted playsInline className="absolute inset-0 w-full h-full object-cover" />
-        ) : (
+        {imageUrl ? (
           <img src={imageUrl} alt={t(`exercises.${exercise.name_key}`)} className="absolute inset-0 w-full h-full object-cover" />
+        ) : videoUrl ? (
+          <video src={videoUrl} muted playsInline preload="metadata" className="absolute inset-0 w-full h-full object-cover" />
+        ) : (
+          <div className="text-text-secondary text-xs">{t(`exercises.${exercise.name_key}`)}</div>
         )}
       </div>
       <div className="flex-1 min-h-0 flex flex-col justify-between">
@@ -89,13 +91,15 @@ export default function QueueScreen() {
         exercise_count: queue.length 
       });
 
-      await db.workout_list_exercises.bulkAdd(queue.map((q, i) => ({ 
+      const listExerciseRows = queue.map((q, i) => ({ 
         list_id: listId as number, 
         exercise_id: q.exercise.exercise_id, 
         position: i 
-      })));
+      }));
 
-      // PHASE 2: Mirror to SQLite using centralized utility
+      await db.workout_list_exercises.bulkAdd(listExerciseRows);
+
+      // Mirror to SQLite using centralized batch utility
       await mirrorToSQLite("workout_lists", { 
         list_id: listId, 
         list_name: finalName, 
@@ -105,13 +109,7 @@ export default function QueueScreen() {
         exercise_count: queue.length 
       });
 
-      for (let i = 0; i < queue.length; i++) {
-        await mirrorToSQLite("workout_list_exercises", { 
-          list_id: listId, 
-          exercise_id: queue[i].exercise.exercise_id, 
-          position: i 
-        });
-      }
+      await mirrorToSQLite("workout_list_exercises", listExerciseRows);
 
       alert(t("app.save") + " " + t("app.workout_complete") || "Workout Saved!");
       navigate("/");

@@ -13,13 +13,27 @@ export default function HomeScreen() {
   const [listToDelete, setListToDelete] = useState<number | null>(null);
 
   const savedLists = useLiveQuery(async () => {
-    const lists = await db.workout_lists.toArray();
-    const activeLists = lists.filter((l) => !l.is_draft).sort((a, b) => b.created_at - a.created_at);
-    const logs = await db.workout_logs.toArray();
-    return activeLists.map((list) => {
-      const completions = logs.filter((log) => log.list_name === list.list_name).length;
-      return { ...list, completions };
-    });
+    const [lists, logs] = await Promise.all([
+      db.workout_lists.toArray(),
+      db.workout_logs.toArray(),
+    ]);
+
+    // O(N) completion count aggregation
+    const completionCounts = new Map<string, number>();
+    for (const log of logs) {
+      if (log.list_name) {
+        completionCounts.set(log.list_name, (completionCounts.get(log.list_name) || 0) + 1);
+      }
+    }
+
+    const activeLists = lists
+      .filter((l) => !l.is_draft)
+      .sort((a, b) => b.created_at - a.created_at);
+
+    return activeLists.map((list) => ({
+      ...list,
+      completions: completionCounts.get(list.list_name) || 0,
+    }));
   }, []);
 
   const loadList = async (listId: number, listName: string) => {

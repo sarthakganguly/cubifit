@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { Routes, Route, useNavigate, useLocation, Navigate } from "react-router-dom";
 import { useUIStore, useWorkoutStore, useAuthStore } from "./store";
@@ -11,12 +11,14 @@ import { verifyAndRecordActiveTimestamp } from "./db";
 import SelectionScreen from "./components/SelectionScreen";
 import QueueScreen from "./components/QueueScreen";
 import WorkoutScreen from "./components/WorkoutScreen";
-import HistoryScreen from "./components/HistoryScreen";
-import SettingsScreen from "./components/SettingsScreen";
 import HomeScreen from "./components/HomeScreen";
-import WizardScreen from "./components/WizardScreen";
 import AuthScreen from "./components/AuthScreen";
-import PremiumLockoutScreen from "./components/PremiumLockoutScreen";
+
+// Code splitting: dynamically import secondary routes to reduce initial bundle size
+const WizardScreen = lazy(() => import("./components/WizardScreen"));
+const HistoryScreen = lazy(() => import("./components/HistoryScreen"));
+const SettingsScreen = lazy(() => import("./components/SettingsScreen"));
+const PremiumLockoutScreen = lazy(() => import("./components/PremiumLockoutScreen"));
 
 const TRIAL_DAYS = 7;
 
@@ -91,63 +93,71 @@ export default function App() {
   };
 
   if (isTrialExpired()) {
-    return <PremiumLockoutScreen />;
+    return (
+      <Suspense fallback={<div className="flex justify-center items-center min-h-screen"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div></div>}>
+        <PremiumLockoutScreen />
+      </Suspense>
+    );
   }
 
-  // Hide bottom nav during an active workout
+  // Hide global navigation and header during an active workout
   const isWorkoutActive = location.pathname === "/workout";
 
   return (
     <div className="min-h-screen bg-background text-text-primary flex flex-col font-sans transition-colors duration-200">
-      <header className="bg-surface shadow-sm px-4 flex justify-between items-center sticky top-0 z-10 h-auto min-h-[4rem] pt-safe">
-        <div className="flex items-center h-16 w-full relative">
-          <div className="flex items-center">
-            <button
-              onClick={() => {
-                logout();
-                navigate("/");
-              }}
-              className="flex items-center gap-2 px-3 py-1.5 bg-error/10 text-error border border-error/20 rounded-lg hover:bg-error hover:text-white transition-all text-sm font-semibold shadow-sm active:scale-95"
-            >
-              <LogOut size={16} />
-              <span className="hidden sm:inline">Logout</span>
-            </button>
-          </div>
-          <div className="flex items-center gap-2.5 absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-            <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center border border-primary/20 shadow-sm">
-              <Dumbbell size={20} className="transform -rotate-45" />
-            </div>
-            <h1 className="text-xl font-bold text-primary">{t("app.title")}</h1>
-          </div>
-          <div className="w-10 flex justify-end ml-auto">
-            {queue.length > 0 && !isWorkoutActive && (
+      {!isWorkoutActive && (
+        <header className="bg-surface shadow-sm px-4 flex justify-between items-center sticky top-0 z-10 h-auto min-h-[4rem] pt-safe">
+          <div className="flex items-center h-16 w-full relative">
+            <div className="flex items-center">
               <button
-                onClick={() => navigate("/queue")}
-                className="relative p-2 text-text-secondary hover:text-primary transition-colors"
+                onClick={() => {
+                  logout();
+                  navigate("/");
+                }}
+                className="flex items-center gap-2 px-3 py-1.5 bg-error/10 text-error border border-error/20 rounded-lg hover:bg-error hover:text-white transition-all text-sm font-semibold shadow-sm active:scale-95"
               >
-                <List size={24} />
-                <span className="absolute top-0 right-0 bg-error text-white text-xs rounded-full h-5 w-5 flex items-center justify-center transform translate-x-1/4 -translate-y-1/4">
-                  {queue.length}
-                </span>
+                <LogOut size={16} />
+                <span className="hidden sm:inline">Logout</span>
               </button>
-            )}
+            </div>
+            <div className="flex items-center gap-2.5 absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+              <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center border border-primary/20 shadow-sm">
+                <Dumbbell size={20} className="transform -rotate-45" />
+              </div>
+              <h1 className="text-xl font-bold text-primary">{t("app.title")}</h1>
+            </div>
+            <div className="w-10 flex justify-end ml-auto">
+              {queue.length > 0 && (
+                <button
+                  onClick={() => navigate("/queue")}
+                  className="relative p-2 text-text-secondary hover:text-primary transition-colors"
+                >
+                  <List size={24} />
+                  <span className="absolute top-0 right-0 bg-error text-white text-xs rounded-full h-5 w-5 flex items-center justify-center transform translate-x-1/4 -translate-y-1/4">
+                    {queue.length}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
+      )}
 
       <main className="flex-1 overflow-y-auto p-4 max-w-3xl mx-auto w-full flex flex-col px-safe">
-        <Routes>
-          <Route path="/" element={<HomeScreen />} />
-          <Route path="/library" element={<SelectionScreen />} />
-          <Route path="/wizard" element={<WizardScreen />} />
-          <Route path="/queue" element={<QueueScreen />} />
-          <Route path="/workout" element={<WorkoutScreen />} />
-          <Route path="/history" element={<HistoryScreen />} />
-          <Route path="/settings" element={<SettingsScreen />} />
-          
-          {/* Fallback route: redirects any unknown URL back to Home */}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <Suspense fallback={<div className="flex justify-center p-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div></div>}>
+          <Routes>
+            <Route path="/" element={<HomeScreen />} />
+            <Route path="/library" element={<SelectionScreen />} />
+            <Route path="/wizard" element={<WizardScreen />} />
+            <Route path="/queue" element={<QueueScreen />} />
+            <Route path="/workout" element={<WorkoutScreen />} />
+            <Route path="/history" element={<HistoryScreen />} />
+            <Route path="/settings" element={<SettingsScreen />} />
+            
+            {/* Fallback route: redirects any unknown URL back to Home */}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
       </main>
 
       {!isWorkoutActive && (

@@ -51,7 +51,7 @@ const FilterPanel = ({ filters, setFilters, muscles, t }: FilterPanelProps) => {
             onClick={() => setFilters((prev: any) => ({ ...prev, [key]: val }))}
             className={cn(
               "px-3 py-1.5 rounded-full text-sm font-medium transition-colors",
-              filters[key] === val ? "bg-primary text-white" : "bg-surface text-text-primary hover:bg-border"
+              (filters as any)[key] === val ? "bg-primary text-white" : "bg-surface text-text-primary hover:bg-border"
             )}
           >
             {val}
@@ -109,10 +109,12 @@ const ExerciseCard = ({ exercise, inQueue, onAdd, onRemove, t, fontSize }: Exerc
       className={cn("flex-shrink-0 w-[250px] h-[400px] snap-center p-3 rounded-2xl border transition-all duration-200 flex flex-col gap-3", inQueue ? "bg-primary/10 border-primary/30" : "bg-surface border-border shadow-sm hover:shadow-md")}
     >
       <div className="w-full h-1/3 bg-border rounded-xl flex items-center justify-center relative overflow-hidden flex-shrink-0">
-        {videoUrl ? (
-          <video src={videoUrl} autoPlay loop muted playsInline className="absolute inset-0 w-full h-full object-cover" />
-        ) : (
+        {imageUrl ? (
           <img src={imageUrl} alt={t(`exercises.${exercise.name_key}`)} className="absolute inset-0 w-full h-full object-cover" referrerPolicy="no-referrer" />
+        ) : videoUrl ? (
+          <video src={videoUrl} muted playsInline preload="metadata" className="absolute inset-0 w-full h-full object-cover" />
+        ) : (
+          <div className="text-text-secondary text-xs">{t(`exercises.${exercise.name_key}`)}</div>
         )}
       </div>
 

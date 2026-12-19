@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useAuthStore } from "../store";
-import { db } from "../db";
+import { db, mirrorToSQLite } from "../db";
 import { Crown, ExternalLink, ShieldCheck, AlertCircle, Loader2, LogOut, Award, Check } from "lucide-react";
 
 export default function PremiumLockoutScreen() {
@@ -21,6 +21,10 @@ export default function PremiumLockoutScreen() {
       await new Promise(r => setTimeout(r, 1000));
       if (user) {
         await db.users.where("username").equals(user.username).modify({ is_premium: true, license_key: licenseKey });
+        const updatedUser = await db.users.where("username").equals(user.username).first();
+        if (updatedUser) {
+          await mirrorToSQLite("users", updatedUser);
+        }
         setShowSuccess(true);
       }
     } else {
