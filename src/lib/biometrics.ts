@@ -1,7 +1,7 @@
 import { NativeBiometric } from "@capgo/capacitor-native-biometric";
 import { Capacitor } from "@capacitor/core";
 import { db } from "../db";
-import { hashPassword } from "./utils";
+import { verifyPassword } from "./utils";
 
 const BIOMETRIC_SERVER = "cubifit.local";
 const BIOMETRIC_USER_KEY = "cubifit_biometric_user";
@@ -35,8 +35,8 @@ export async function enableBiometric(username: string, password: string): Promi
     throw new Error("User not found");
   }
 
-  const hashedInput = await hashPassword(password);
-  if (userRecord.password !== hashedInput) {
+  const isValid = await verifyPassword(password, userRecord.password);
+  if (!isValid) {
     throw new Error("Invalid password");
   }
 

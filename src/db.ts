@@ -144,7 +144,7 @@ export async function mirrorDeleteFromSQLite(tableName: string, whereClause: str
   }
 }
 
-async function syncToSQLite() {
+export async function syncToSQLite() {
   // Sync all primary tables using the centralized mirroring utility
   const exercises = await db.exercises.toArray();
   await mirrorToSQLite("exercises", exercises);
@@ -183,7 +183,7 @@ async function syncToSQLite() {
 /**
  * PHASE 2: SQLite RESTORE LOGIC
  */
-async function restoreFromSQLite() {
+export async function restoreFromSQLite() {
   const sqlite = sqliteService.getDatabase();
   
   // 1. Restore Exercises
@@ -262,11 +262,21 @@ export async function initializeDatabase() {
   const isWeb = Capacitor.getPlatform() === "web";
 
   // 1. Initialize SQLite ONLY on native platforms to avoid browser WASM bugs
+  // Eviction Detection & Restoration happens BEFORE checking data_pack_version
   if (!isWeb) {
     try {
       await sqliteService.initialize();
+      const exerciseCount = await db.exercises.count();
+      if (exerciseCount === 0) {
+        const sqlite = sqliteService.getDatabase();
+        const resEx = await sqlite.query("SELECT exercise_id FROM exercises LIMIT 1");
+        if (resEx.values && resEx.values.length > 0) {
+          console.warn("IndexedDB was cleared. Restoring from native SQLite backup...");
+          await restoreFromSQLite();
+        }
+      }
     } catch (e) {
-      console.warn("SQLite Native Init failed, falling back to IndexedDB only", e);
+      console.warn("SQLite Native Init / Restore failed, falling back to IndexedDB only", e);
     }
   }
 
@@ -321,29 +331,35 @@ export async function initializeDatabase() {
     }
     
     console.log("Database Sync: Complete");
-  } else {
-    // Restoration only applies to native where SQLite is active
-    if (!isWeb) {
-      const exerciseCount = await db.exercises.count();
-      if (exerciseCount === 0) {
-        console.warn("IndexedDB was likely cleared. Restoring from SQLite...");
-        await restoreFromSQLite().catch(e => console.error("Restoration failed", e));
-      }
-    }
   }
 }
 
-export async function verifyAndRecordActiveTimestamp(): Promise<boolean> {
-  const now = Date.now();
-  try {
-    const entry = await db.metadata.get("last_active_timestamp");
-    if (entry && typeof entry.value === "number") {
-      // Detect backwards clock jump (more than 2 minutes)
-      if (now < entry.value - 120000) {
-        return false;
-      }
+export function isClockTampered(currentTime: number, lastActiveTime: number | null | undefined): boolean {
+  if (typeof lastActiveTime === "number") {
+    // Detect backwards clock jump (more than 2 minutes)
+    if (currentTime < lastActiveTime - 120000) {
+      return true;
     }
-    await db.metadata.put({ key: "last_active_timestamp", value: now });
+  }
+  return false;
+}
+
+export async function verifyAndRecordActiveTimestamp(
+  currentTime?: number,
+  storageOverride?: { get: (key: string) => Promise<{ key: string; value: any } | undefined>; put: (entry: { key: string; value: any }) => Promise<any> }
+): Promise<boolean> {
+  const now = currentTime ?? Date.now();
+  const store = storageOverride ?? db.metadata;
+  try {
+    const entry = await store.get("last_active_timestamp");
+    const lastActive = entry && typeof entry.value === "number" ? entry.value : undefined;
+    if (isClockTampered(now, lastActive)) {
+      return false;
+    }
+    await store.put({ key: "last_active_timestamp", value: now });
+    if (!storageOverride && Capacitor.getPlatform() !== "web") {
+      await mirrorToSQLite("metadata", { key: "last_active_timestamp", value: now });
+    }
     return true;
   } catch (e) {
     return true;

@@ -14,7 +14,7 @@ Key requirements:
 
 ## Decision
 1. **Isolated Timer Sub-Component:** The `TimerRing` component manages its own interval and state internally. Interval ticks (100ms) only re-render the SVG ring and numeric text, keeping the parent `WorkoutScreen` and video player completely isolated from unnecessary DOM diffs.
-2. **Native Local Notifications for Background Expiry:** When an exercise becomes active on mobile, Cubifit schedules a native local notification (`@capacitor/local-notifications`) timed precisely for the exercise end time. If the user locks the phone or switches apps, the native OS delivers the notification and sound on time, overcoming background JavaScript throttling.
+2. **Immediate Auto-Pause on Background/Screen-Lock:** In alignment with PRD §7, active workouts immediately pause when the application is backgrounded or the screen locks (`appStateChange` `!state.isActive`). This avoids timer drift, runaway duration metrics, and battery drain. Foreground active execution relies on KeepAwake to prevent premature screen sleeping during routines.
 3. **Screen WakeLock:** While in foreground on mobile, the app requests `@capacitor-community/keep-awake` to prevent the device from entering sleep mode mid-routine.
 
 ## Alternatives Considered

@@ -21,6 +21,21 @@ const SettingsScreen = lazy(() => import("./components/SettingsScreen"));
 const PremiumLockoutScreen = lazy(() => import("./components/PremiumLockoutScreen"));
 
 const TRIAL_DAYS = 7;
+// v1.0 Release Policy: Trial lockout is deferred until v1.1
+export const ENABLE_TRIAL_LOCKOUT = false;
+
+export function checkTrialExpired(
+  user: { isPremium: boolean; trialStartDate: number } | null,
+  clockTampered = false,
+  currentTime = Date.now(),
+  enableLockout = ENABLE_TRIAL_LOCKOUT
+): boolean {
+  if (!enableLockout || !user) return false;
+  if (user.isPremium) return false;
+  if (clockTampered) return true;
+  const trialEnd = user.trialStartDate + TRIAL_DAYS * 24 * 60 * 60 * 1000;
+  return currentTime > trialEnd;
+}
 
 export default function App() {
   const { t } = useTranslation();
@@ -84,13 +99,7 @@ export default function App() {
     return <AuthScreen />;
   }
 
-  const isTrialExpired = () => {
-    if (user.isPremium) return false;
-    if (clockTampered) return true;
-    const now = Date.now();
-    const trialEnd = user.trialStartDate + TRIAL_DAYS * 24 * 60 * 60 * 1000;
-    return now > trialEnd;
-  };
+  const isTrialExpired = () => checkTrialExpired(user, clockTampered);
 
   if (isTrialExpired()) {
     return (

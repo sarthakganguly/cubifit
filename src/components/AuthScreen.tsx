@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { useAuthStore } from "../store";
 import { db, mirrorToSQLite } from "../db";
 import { Lock, User, Key, ArrowLeft, Eye, EyeOff, CheckCircle2, Fingerprint } from "lucide-react";
-import { hashPassword } from "../lib/utils";
+import { hashPassword, verifyPassword, hashPasskey, verifyPasskey } from "../lib/utils";
 import { getBiometricEnabledUser, authenticateBiometric, disableBiometric } from "../lib/biometrics";
 import { Capacitor } from "@capacitor/core";
 
@@ -32,7 +32,7 @@ export default function AuthScreen() {
     const cleanUsername = username.trim().toLowerCase();
     try {
       const userRecord = await db.users.where("username").equals(cleanUsername).first();
-      if (userRecord && userRecord.passkey === passkey.trim().toUpperCase()) {
+      if (userRecord && await verifyPasskey(passkey, userRecord.passkey)) {
         setMode("reset");
       } else {
         setError("Invalid username or secret passkey");
@@ -131,8 +131,7 @@ export default function AuthScreen() {
     const cleanUsername = username.trim().toLowerCase();
     try {
       const userRecord = await db.users.where("username").equals(cleanUsername).first();
-      const hashedInput = await hashPassword(password);
-      if (userRecord && userRecord.password === hashedInput) {
+      if (userRecord && await verifyPassword(password, userRecord.password)) {
         setUser({ username: userRecord.username, isPremium: userRecord.is_premium, trialStartDate: userRecord.created_at });
       } else {
         setError("Invalid username or password");
@@ -155,7 +154,8 @@ export default function AuthScreen() {
 
       const hashedPassword = await hashPassword(password);
       const newPasskey = generatePasskey();
-      const newUserId = await db.users.add({ username: cleanUsername, password: hashedPassword, passkey: newPasskey, created_at: Date.now(), is_premium: false });
+      const hashedPasskey = await hashPasskey(newPasskey);
+      const newUserId = await db.users.add({ username: cleanUsername, password: hashedPassword, passkey: hashedPasskey, created_at: Date.now(), is_premium: false });
       
       if (Capacitor.isNativePlatform()) {
         const createdUser = await db.users.get(newUserId);

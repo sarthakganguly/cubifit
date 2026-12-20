@@ -55,3 +55,59 @@ export const SHADOW_LABELS: Record<string, string> = {
   "--shadow-blur": "Shadow Blur",
   "--shadow-intensity": "Shadow Intensity",
 };
+
+/**
+ * Parses a 3-character or 6-character hex string into RGB numbers.
+ */
+export function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
+  const cleanHex = hex.trim().replace(/^#/, "");
+  if (cleanHex.length === 3) {
+    const r = parseInt(cleanHex[0] + cleanHex[0], 16);
+    const g = parseInt(cleanHex[1] + cleanHex[1], 16);
+    const b = parseInt(cleanHex[2] + cleanHex[2], 16);
+    if (isNaN(r) || isNaN(g) || isNaN(b)) return null;
+    return { r, g, b };
+  }
+  if (cleanHex.length === 6) {
+    const r = parseInt(cleanHex.substring(0, 2), 16);
+    const g = parseInt(cleanHex.substring(2, 4), 16);
+    const b = parseInt(cleanHex.substring(4, 6), 16);
+    if (isNaN(r) || isNaN(g) || isNaN(b)) return null;
+    return { r, g, b };
+  }
+  return null;
+}
+
+/**
+ * Calculates WCAG 2.1 relative luminance of an sRGB color.
+ */
+export function getLuminance(hex: string): number {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return 0;
+
+  const [r, g, b] = [rgb.r, rgb.g, rgb.b].map((val) => {
+    const s = val / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * Calculates the WCAG 2.1 contrast ratio between two hex colors (1:1 to 21:1).
+ */
+export function getContrastRatio(hexA: string, hexB: string): number {
+  const lumA = getLuminance(hexA);
+  const lumB = getLuminance(hexB);
+  const brightest = Math.max(lumA, lumB);
+  const darkest = Math.min(lumA, lumB);
+  const ratio = (brightest + 0.05) / (darkest + 0.05);
+  return Math.round(ratio * 100) / 100;
+}
+
+/**
+ * Checks if two colors meet WCAG AA standard for normal text (minimum 4.5:1).
+ */
+export function isContrastCompliant(colorA: string, colorB: string, minimumRatio = 4.5): boolean {
+  return getContrastRatio(colorA, colorB) >= minimumRatio;
+}

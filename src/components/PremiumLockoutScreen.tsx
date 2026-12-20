@@ -16,8 +16,8 @@ export default function PremiumLockoutScreen() {
     if (!licenseKey.trim()) return;
     setIsVerifying(true);
     
-    // Testing Bypass
-    if (licenseKey === "FREE-ME") {
+    // Testing Bypass (Restricted strictly to DEV mode)
+    if (import.meta.env.DEV && licenseKey.trim() === "FREE-ME") {
       await new Promise(r => setTimeout(r, 1000));
       if (user) {
         await db.users.where("username").equals(user.username).modify({ is_premium: true, license_key: licenseKey });

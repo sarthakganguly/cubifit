@@ -8,7 +8,6 @@ import { useMediaUrl } from "../lib/utils";
 import { db, mirrorToSQLite } from "../db";
 import { Capacitor } from "@capacitor/core";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
-import { LocalNotifications } from "@capacitor/local-notifications";
 import { KeepAwake } from "@capacitor-community/keep-awake";
 import { App as CapApp } from "@capacitor/app";
 
@@ -30,6 +29,7 @@ const TimerRing = ({
   const [timeLeft, setTimeLeft] = useState(initialDuration);
   const expectedEndTimeRef = useRef<number | null>(null);
   const onCompleteRef = useRef(onComplete);
+  const intervalRef = useRef<any>(null);
 
   useEffect(() => {
     onCompleteRef.current = onComplete;
@@ -40,49 +40,21 @@ const TimerRing = ({
     setTimeLeft(initialDuration);
   }, [initialDuration, timerKey]);
 
-  const scheduleNotification = async (seconds: number) => {
-    if (Capacitor.isNativePlatform()) {
-      try {
-        const perm = await LocalNotifications.requestPermissions();
-        if (perm.display === "granted") {
-          await LocalNotifications.schedule({
-            notifications: [
-              {
-                title: "Exercise Complete!",
-                body: "Time for the next move.",
-                id: 1,
-                schedule: { at: new Date(Date.now() + seconds * 1000) },
-                sound: "beep.wav",
-              },
-            ],
-          });
-        }
-      } catch (e) {
-        console.error("Notification schedule failed", e);
-      }
-    }
-  };
-
-  const cancelNotifications = async () => {
-    if (Capacitor.isNativePlatform()) {
-      try {
-        await LocalNotifications.cancel({ notifications: [{ id: 1 }] });
-      } catch (e) {
-        console.error("Notification cancel failed", e);
-      }
-    }
-  };
-
   useEffect(() => {
     if (isActive) {
       expectedEndTimeRef.current = Date.now() + timeLeft * 1000;
-      scheduleNotification(timeLeft);
 
-      const interval = setInterval(() => {
+      intervalRef.current = setInterval(() => {
         if (!expectedEndTimeRef.current) return;
         const remaining = Math.max(0, Math.ceil((expectedEndTimeRef.current - Date.now()) / 1000));
 
         if (remaining <= 0) {
+          // Immediately clear interval to prevent duplicate triggers
+          if (intervalRef.current) {
+            clearInterval(intervalRef.current);
+            intervalRef.current = null;
+          }
+          expectedEndTimeRef.current = null;
           setTimeLeft(0);
           if (Capacitor.isNativePlatform()) {
             Haptics.impact({ style: ImpactStyle.Heavy }).catch((err) => console.warn("Haptics unavailable in power save", err));
@@ -94,12 +66,17 @@ const TimerRing = ({
       }, 100);
 
       return () => {
-        clearInterval(interval);
-        cancelNotifications();
+        if (intervalRef.current) {
+          clearInterval(intervalRef.current);
+          intervalRef.current = null;
+        }
       };
     } else {
       expectedEndTimeRef.current = null;
-      cancelNotifications();
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
     }
   }, [isActive, timerKey]);
 
@@ -135,6 +112,7 @@ export default function WorkoutScreen() {
   const [isActive, setIsActive] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [completedStats, setCompletedStats] = useState<{ totalDurationMs: number; pauseDurationMs: number } | null>(null);
 
   const currentQueueItem = queue[currentIndex];
   const currentExercise = currentQueueItem?.exercise;
@@ -157,13 +135,15 @@ export default function WorkoutScreen() {
     };
   }, []);
 
-  // Mitigation 1: Auto-pause timer when mobile app moves to background
+  // Mitigation 1: Auto-pause timer immediately when mobile app moves to background
   useEffect(() => {
     let stateListener: any;
     if (Capacitor.isNativePlatform()) {
       stateListener = CapApp.addListener("appStateChange", (state) => {
         if (!state.isActive && isActive) {
-          pauseStartTimeRef.current = Date.now();
+          if (!pauseStartTimeRef.current) {
+            pauseStartTimeRef.current = Date.now();
+          }
           setIsActive(false);
         }
       });
@@ -195,7 +175,6 @@ export default function WorkoutScreen() {
 
   const exitWorkout = () => {
     if (Capacitor.isNativePlatform()) {
-      LocalNotifications.cancel({ notifications: [{ id: 1 }] }).catch(console.warn);
       KeepAwake.allowSleep().catch(console.warn);
     }
     navigate("/");
@@ -221,22 +200,19 @@ export default function WorkoutScreen() {
     setIsActive(false);
     setIsFinished(true);
 
-    // RIGOROUS CLEANUP: Cancel any pending notifications immediately
-    if (Capacitor.isNativePlatform()) {
-      try {
-        await LocalNotifications.cancel({ notifications: [{ id: 1 }] });
-      } catch (e) {
-        console.error("Cleanup cancel failed", e);
-      }
-    }
-
     try {
       const effectiveStartTime = startTime || Date.now();
+      const totalDuration = Date.now() - effectiveStartTime;
+      setCompletedStats({
+        totalDurationMs: totalDuration,
+        pauseDurationMs: totalPauseTime,
+      });
+
       const logEntry = {
         list_name: draftName.trim() || "Custom Workout",
         start_time: effectiveStartTime,
         end_time: Date.now(),
-        total_duration: Date.now() - effectiveStartTime,
+        total_duration: totalDuration,
         pause_duration: totalPauseTime,
       };
 
@@ -251,13 +227,16 @@ export default function WorkoutScreen() {
   }, [startTime, draftName, totalPauseTime]);
 
   const handleNext = useCallback(() => {
+    if (!startTime) {
+      setStartTime(Date.now());
+    }
     if (currentIndex < queue.length - 1) {
       setCurrentIndex((prev) => prev + 1);
       setIsActive(true); 
     } else {
       finishWorkout();
     }
-  }, [currentIndex, queue.length, finishWorkout]);
+  }, [currentIndex, queue.length, finishWorkout, startTime]);
 
   if (!currentExercise && !isFinished) {
     return (
@@ -285,12 +264,12 @@ export default function WorkoutScreen() {
           <div className="flex justify-between items-center">
             <span className="text-text-secondary">Total Time</span>
             <span className="font-bold text-lg">
-              {Math.floor((Date.now() - (startTime || Date.now())) / 60000)}m {Math.floor(((Date.now() - (startTime || Date.now())) % 60000) / 1000)}s
+              {Math.floor((completedStats?.totalDurationMs ?? (Date.now() - (startTime || Date.now()))) / 60000)}m {Math.floor(((completedStats?.totalDurationMs ?? (Date.now() - (startTime || Date.now()))) % 60000) / 1000)}s
             </span>
           </div>
           <div className="flex justify-between items-center">
             <span className="text-text-secondary">Pause Time</span>
-            <span className="font-bold text-lg">{Math.floor(totalPauseTime / 1000)}s</span>
+            <span className="font-bold text-lg">{Math.floor((completedStats?.pauseDurationMs ?? totalPauseTime) / 1000)}s</span>
           </div>
         </div>
         <div className="flex flex-col gap-3 w-full">

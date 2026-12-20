@@ -3,8 +3,12 @@ build/
 dist/
 
 coverage/
+tasks/
 .DS_Store
 *.log
 *.apk
+*.aab
+*.jks
+*.keystore
 .env*
 !.env.example

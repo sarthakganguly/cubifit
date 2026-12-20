@@ -1,3 +1,14 @@
+interface ImportMetaEnv {
+  readonly DEV: boolean;
+  readonly PROD: boolean;
+  readonly MODE: string;
+  [key: string]: any;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}
+
 declare namespace React {
   export type ReactNode = any;
   export type FormEvent<T = any> = any;

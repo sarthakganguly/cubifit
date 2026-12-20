@@ -8,14 +8,7 @@ class SQLiteService {
 
   async initialize() {
     if (Capacitor.getPlatform() === "web") {
-      const jeepEl = document.querySelector("jeep-sqlite");
-      if (jeepEl) {
-        try {
-          await this.sqlite.initWebStore();
-        } catch (e) {
-          console.log("Web store already initialized", e);
-        }
-      }
+      return;
     }
 
     this.db = await this.sqlite.createConnection(
@@ -123,9 +116,7 @@ class SQLiteService {
   }
 
   async saveWebStore() {
-    if (Capacitor.getPlatform() === "web" && this.db) {
-      await this.sqlite.saveToStore(this.dbName);
-    }
+    // No-op: SQLite is strictly native per ADR-001
   }
 }
 

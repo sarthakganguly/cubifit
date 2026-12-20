@@ -4,9 +4,10 @@ import { useUIStore, useAuthStore } from "../store";
 import { Moon, Sun, Download, Upload, Database, Type, Palette, RotateCcw, ShieldOff, Settings2, Trash2, Fingerprint } from "lucide-react";
 import { db, flushDatabase, mirrorToSQLite } from "../db";
 import { cn } from "../lib/utils";
-import { DEFAULT_THEME, COLOR_LABELS } from "../theme";
+import { DEFAULT_THEME, COLOR_LABELS, getContrastRatio } from "../theme";
 import MediaManager from "./MediaManager";
 import { isBiometricAvailable, enableBiometric, disableBiometric, getBiometricEnabledUser } from "../lib/biometrics";
+import { exportBackup, importBackupData } from "../lib/backup";
 import { motion, AnimatePresence } from "motion/react";
 
 export default function SettingsScreen() {
@@ -77,27 +78,15 @@ export default function SettingsScreen() {
 
   const handleExport = async () => {
     try {
-      const logs = await db.workout_logs.toArray();
-      const lists = await db.workout_lists.toArray();
-      const listExercises = await db.workout_list_exercises.toArray();
-
-      const data = {
-        version: 1,
-        exportDate: new Date().toISOString(),
-        data: { workout_logs: logs, workout_lists: lists, workout_list_exercises: listExercises },
-      };
-
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `cubefit-backup-${new Date().toISOString().split("T")[0]}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch (e) {
-      alert("Export failed.");
+      const result = await exportBackup();
+      if (result.isNative && result.path) {
+        alert(`Backup saved to Documents: ${result.filename}`);
+      } else {
+        alert(`Backup downloaded: ${result.filename}`);
+      }
+    } catch (e: any) {
+      console.error("Export failed", e);
+      alert("Export failed: " + (e.message || "Unknown error"));
     }
   };
 
@@ -109,52 +98,11 @@ export default function SettingsScreen() {
 
     try {
       const text = await file.text();
-      const backup = JSON.parse(text);
-
-      if (!backup || !backup.data) {
-        alert("Invalid backup file format.");
-        return;
-      }
-
-      const { workout_logs, workout_lists, workout_list_exercises } = backup.data;
-
-      // Validate and sanitize workout_lists
-      if (workout_lists && Array.isArray(workout_lists)) {
-        const validLists = workout_lists.filter(
-          (l) => l && typeof l.list_name === "string" && typeof l.created_at === "number"
-        );
-        if (validLists.length > 0) {
-          await db.workout_lists.bulkPut(validLists);
-          await mirrorToSQLite("workout_lists", validLists);
-        }
-      }
-
-      // Validate and sanitize workout_list_exercises
-      if (workout_list_exercises && Array.isArray(workout_list_exercises)) {
-        const validListExs = workout_list_exercises.filter(
-          (le) => le && typeof le.list_id === "number" && typeof le.exercise_id === "number" && typeof le.position === "number"
-        );
-        if (validListExs.length > 0) {
-          await db.workout_list_exercises.bulkPut(validListExs);
-          await mirrorToSQLite("workout_list_exercises", validListExs);
-        }
-      }
-
-      // Validate and sanitize workout_logs
-      if (workout_logs && Array.isArray(workout_logs)) {
-        const validLogs = workout_logs.filter(
-          (log) => log && typeof log.list_name === "string" && typeof log.start_time === "number" && typeof log.total_duration === "number"
-        );
-        if (validLogs.length > 0) {
-          await db.workout_logs.bulkPut(validLogs);
-          await mirrorToSQLite("workout_logs", validLogs);
-        }
-      }
-
-      alert("Data imported successfully!");
-    } catch (err) {
+      const stats = await importBackupData(text);
+      alert(`Data imported successfully! (${stats.listsImported} workouts, ${stats.logsImported} logs)`);
+    } catch (err: any) {
       console.error("Import failed", err);
-      alert("Failed to import backup file. Ensure it is a valid Cubifit JSON export.");
+      alert(err.message || "Failed to import backup file. Ensure it is a valid Cubifit JSON export.");
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
@@ -212,7 +160,7 @@ export default function SettingsScreen() {
         <div className="p-4 border-b border-border">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-semibold text-text-secondary uppercase tracking-wider flex items-center gap-2"><Palette size={16} /> Colors</h3>
-            <button onClick={() => resetCustomColors(theme)} className="text-xs text-primary bg-primary/10 px-2 py-1 rounded-md">Reset</button>
+            <button onClick={() => resetCustomColors(theme)} className="text-xs font-semibold px-2.5 py-1 rounded-md bg-blue-600 text-white hover:bg-blue-700 transition-colors shadow-sm">Reset</button>
           </div>
           <div className="grid grid-cols-2 gap-4">
             {Object.entries(COLOR_LABELS).slice(0, 4).map(([key, label]) => {
@@ -228,6 +176,19 @@ export default function SettingsScreen() {
               );
             })}
           </div>
+          {(() => {
+            const currentText = customColors[theme]?.["--text-primary-color"] || DEFAULT_THEME[theme]["--text-primary-color"];
+            const currentBg = customColors[theme]?.["--bg-color"] || DEFAULT_THEME[theme]["--bg-color"];
+            const ratio = getContrastRatio(currentText, currentBg);
+            if (ratio < 4.5) {
+              return (
+                <div className="mt-3 p-2.5 rounded-lg bg-warning/15 border border-warning/30 text-warning text-xs font-medium">
+                  ⚠️ Low Contrast ({ratio}:1): Current text and background combination is below the WCAG AA recommended minimum (4.5:1).
+                </div>
+              );
+            }
+            return null;
+          })()}
           {biometricSupported && (
             <div className="mt-6 pt-4 border-t border-border flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -264,9 +225,11 @@ export default function SettingsScreen() {
             <button onClick={handleFlushDatabase} className="w-full flex items-center gap-3 p-3 bg-error/5 rounded-xl hover:bg-error/10 transition-colors border border-error/10 text-error">
               <Trash2 size={20} /><span className="font-medium">Flush Database</span>
             </button>
-            <button onClick={handleResetPremium} className="w-full flex items-center gap-3 p-3 bg-error/5 rounded-xl hover:bg-error/10 transition-colors border border-error/10 text-error">
-              <ShieldOff size={20} /><span className="font-medium">Debug: Reset Premium</span>
-            </button>
+            {import.meta.env.DEV && (
+              <button onClick={handleResetPremium} className="w-full flex items-center gap-3 p-3 bg-error/5 rounded-xl hover:bg-error/10 transition-colors border border-error/10 text-error">
+                <ShieldOff size={20} /><span className="font-medium">Debug: Reset Premium</span>
+              </button>
+            )}
           </div>
           <p className="text-[10px] text-text-secondary mt-4 flex items-center gap-1">
             <Database size={12} /> Local-first: All data stays on this device.
