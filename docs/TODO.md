@@ -1,40 +1,41 @@
 # Cubifit TODO & Roadmap Tracker
 
-Track the status of pending native enhancements, architectural improvements, and security features.
+Track completed v1.0 milestones (Web & Android) and deferred v1.1 items.
 
 ---
 
-## 💾 Phase 2: Native Persistence & Performance
-- [x] **Filesystem API Integration**
-  - [x] Write helper utility in `src/lib/filesystem.ts` using `@capacitor/filesystem`.
-  - [x] Save uploaded exercise images/videos to native device documents directory.
-  - [x] Store file URL strings (`file:///...`) in IndexedDB `exercises` table instead of Blobs.
-- [x] **SQLite Media Synchronization Fix**
-  - [x] Update `mirrorToSQLite` in `src/db.ts` to sync the string file URLs.
-  - [x] Ensure SQLite backup retains actual file references across data purges.
-- [x] **Media Resource Cleanup (Garbage Collection)**
-  - [x] Add deletion logic to delete old media files from device storage when custom media is replaced or deleted.
+## ✅ v1.0 Completed Milestones (Web & Android)
 
-## ⚡ Phase 3: Hardware & OS Integration
-- [x] **Biometric Authentication**
-  - [x] Integrate `@capacitor/fingerprint-auth` or equivalent plugin. (Implemented via `@capgo/capacitor-native-biometric`)
-  - [x] Add options for FaceID/TouchID local logins on mobile platforms.
+### Data Durability, Schema & Isolation
+- [x] **Dexie v5 + SQLite v2 Hybrid Persistence** with eviction recovery prior to `data_pack_version` evaluation.
+- [x] **Strict Per-User Isolation:** `user_id` ownership on `workout_lists` and `workout_logs`, `list_id`-keyed completion counts, and per-user JSON backup export/import.
+- [x] **Atomic SQLite Mirroring:** `executeSet` batch writes moved strictly outside Dexie transactions.
+- [x] **Removed Destructive Startup Wipe:** Eliminated `?reset=true` and `cubifit_user_dbs_cleaned_v1` auto-flushes.
+- [x] **Filesystem API & Media GC:** Native `@capacitor/filesystem` storage with cleanup on overwrite/flush and `file://` checkmark detection.
 
-## 🔒 Authentication & Security Polish
-- [x] **Forgot/Reset Password Flow**
-  - [x] Add "Forgot Password" option to `AuthScreen.tsx`.
-  - [x] Verify user identity using their generated 16-character Secret Passkey.
-  - [x] Allow users to set a new password upon successful passkey verification.
+### Security & Local Auth
+- [x] **PBKDF2-SHA-256 Hashing:** 100,000 iterations with unique 16-byte random salts for passwords and 16-character recovery passkeys (legacy fallback supported).
+- [x] **Biometric Auth Hardening:** `@capgo/capacitor-native-biometric` credential hash check on login, auto-prompt once on mount, and Keystore/Keychain invalidation on password reset.
+- [x] **Design B — Desk Momentum Auth UI:** Light/Dark kinetic hero banner, inline theme toggle, default Sign Up on empty devices, passkey copy + confirm checkbox, and submit loading states.
 
-## 🛡️ Edge Cases & Reliability Hardening
-- [x] **Biometric Stale Credentials Fix**: Automatically invalidate Keychain credentials upon passkey password reset.
-- [x] **Username Normalization**: Consistent lowercase trimming across all auth and biometric queries.
-- [x] **Monotonic Clock Anti-Tampering**: Track `last_active_timestamp` to prevent time-travel trial bypasses.
-- [x] **JSON Backup Import & Restore**: Support full client-side restore in `SettingsScreen.tsx`.
-- [x] **Physical Media Cleanup on Database Flush**: Delete native `@capacitor/filesystem` files on flush.
-- [x] **Mobile App State Lifecycle**: Auto-pause active timers when mobile app is minimized or backgrounded.
-- [x] **Android Back-Button Confirmation**: Prevent accidental workout abandonment on `/workout`.
-- [x] **Resilient OS Services**: Gracefully swallow KeepAwake & Haptics failures during Low Power mode.
-- [x] **Wizard Real-Time Match Counter**: Dynamic match count calculation and safe fallback to prevent zero-result dead ends.
-- [x] **Queue Diversity Cap**: Prevent repetitive loops of the same exercise by interleaving neutral postural stretches.
+### Workout Builder, Save Gate & Execution
+- [x] **Wizard Filter Fix & Exhaustive Test Suite:** Strict `tools`/`silent`/`noSweat` enforcement across all 180 combinations of `INITIAL_DATA`, `energy`-first 0-match fallback, timeout cleanup, and Android back-button stepping.
+- [x] **Mandatory Pre-Workout "Save List" Gate:** Clean saved lists start directly; unsaved/modified queues require saving with a unique trimmed case-insensitive per-user name (with **Overwrite** & numbered suggestion on collision).
+- [x] **50-Exercise Library Upgrades:** Added `Goal`, `Injury Risk`, and `Office Clothing Safe Only` filters plus `-`/`+` duplicate controls.
+- [x] **TimerRing Stale-Closure Fix:** Synchronous `timeLeftRef` reset preventing auto-skip cascades, plus Web Audio chimes, configurable `Get Ready` buffer (`0s/3s/5s/10s`), Previous/Restart controls, active-only duration logging, and skipped vs. completed counts.
+- [x] **Immediate Background Auto-Pause:** Pauses active timers on `appStateChange` without unused notification permissions (`@capacitor/local-notifications` removed).
+- [x] **Onboarding & History-Aware Home Guide:** 2 curated starter routines seeded per new user; 3-step Quick Start Guide placed above lists when workout history is empty and below all lists for returning users.
 
+### UI/UX, Accessibility & Android Pipeline
+- [x] **Safe-Area & WCAG AA Contrast Fixes:** Resolved `.px-safe`/`.pb-safe` padding collapse, switched to `min-h-dvh`, added `--primary-fg` (`7.32:1` dark mode contrast), and fixed dark-mode border contrast.
+- [x] **Navigation & A11y:** Moved **Sign Out** to Settings with confirmation, replaced blocking `alert()`/`window.confirm()` with in-app `Toast` and `role="dialog"` modals, added `aria-label` / `role="switch"` / `role="alert"`, and fixed `"CubeFit"` → `"Cubifit"`.
+- [x] **Vertical Queue Reordering:** Replaced horizontal drag-and-drop with vertical `@dnd-kit` list + Move Up/Down buttons.
+- [x] **Android Release Pipeline:** Locked portrait orientation, added `windowSoftInputMode="adjustResize"`, set `android:allowBackup="false"`, removed unused permissions & `sql-wasm.*` assets, enabled R8 (`minifyEnabled true`), and verified Dockerized Debug (`19 MB`) & Unsigned Release (`14 MB`) APKs.
+
+---
+
+## ⏳ Deferred to v1.1
+- [ ] **iOS Native Packaging & App Store Release:** Sync and validate `ios/` project on macOS/Xcode.
+- [ ] **Monetization & Trial Lockout:** Re-enable `ENABLE_TRIAL_LOCKOUT` in `src/App.tsx` with production offline license verification.
+- [ ] **Signed Android Production Build:** Generate private `cubifit-release.jks` keystore and configure CI/release signing env vars.
+- [ ] **Web Hosting Deployment:** Deploy `dist/` to Cloudflare Pages (`cubifit.pages.dev`) via Wrangler CLI or Git integration.

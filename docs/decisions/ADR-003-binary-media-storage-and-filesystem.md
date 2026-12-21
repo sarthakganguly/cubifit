@@ -16,7 +16,8 @@ Cubifit allows users to upload custom exercise demonstration videos and images (
 1. **Never Store Base64 Strings:** We explicitly reject storing Base64 representations in database records. Base64 adds ~33% memory overhead, creates massive strings that congest JavaScript heap, and degrades garbage collection performance during video playback.
 2. **Web Implementation:** Files are stored natively as raw binary `Blob` objects inside IndexedDB. Component rendering uses a custom `useMediaUrl` hook that creates memory-managed `URL.createObjectURL()` references and releases them via `URL.revokeObjectURL()` on component unmount.
 3. **Mobile Native Implementation:** On iOS and Android, custom media is written directly to the application's native documents directory using `@capacitor/filesystem`. The database only stores the resulting local `file:///...` URI string. When rendering, `Capacitor.convertFileSrc()` resolves the path into a webview-friendly URI.
-4. **Garbage Collection:** Replacing or deleting custom media triggers automatic file deletion from device storage via `deleteMediaFile()`.
+4. **Garbage Collection:** Replacing or deleting custom media (or invoking `flushDatabase()` in Settings) triggers automatic physical file deletion from device storage via `deleteMediaFile()`.
+5. **Consistent Status UI:** `MediaManager` detects both Web `Blob` objects and native `file://` URI strings (excluding bundled `/images/` defaults) when displaying uploaded checkmarks.
 
 ## Alternatives Considered
 

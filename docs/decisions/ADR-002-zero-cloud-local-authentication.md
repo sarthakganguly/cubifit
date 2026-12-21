@@ -4,7 +4,7 @@
 Accepted
 
 ## Date
-2026-11-08
+2026-11-08 (Updated 2026-12-21 for PBKDF2 & Strict Per-User Scoping)
 
 ## Context
 Cubifit is built under a strict privacy-first contract ("no data ever leaves your device"). However, users still require:
@@ -14,9 +14,11 @@ Cubifit is built under a strict privacy-first contract ("no data ever leaves you
 4. Frictionless authentication on mobile devices (Biometrics).
 
 ## Decision
-1. **Local Hashing:** Passwords are never stored in plaintext. They are hashed using the Web Crypto API (`SHA-256`) and stored strictly within the client's local database (`users` table).
-2. **Cryptographic Secret Passkey Recovery:** During account creation, the client generates a 16-character high-entropy alphanumeric passkey using `crypto.getRandomValues()`. This passkey acts as the offline recovery token. If the user forgets their password, providing their username and secret passkey allows them to set a new password locally.
-3. **Hardware Biometrics:** On native mobile (iOS and Android), `@capgo/capacitor-native-biometric` is integrated to securely store credentials in the hardware Keystore / Keychain. To prevent unauthorized access, biometric login simulation is disabled on standard web browsers.
+1. **Local Salted PBKDF2 Hashing:** Passwords and 16-character recovery passkeys are never stored in plaintext. Both are hashed using Web Crypto `PBKDF2-SHA-256` (100,000 iterations, unique 16-byte random salt per credential) and stored strictly within the local `users` table (retaining backward-compatible verification for legacy SHA-256/plaintext formats).
+2. **Cryptographic Secret Passkey Recovery:** During account creation, the client generates a 16-character high-entropy alphanumeric passkey using `crypto.getRandomValues()`. It is displayed once with a Copy button and confirmation checkbox before its PBKDF2 hash is stored.
+3. **Strict Per-User Data Boundaries:** `useAuthStore.user` carries numeric `id`. All `workout_lists`, `workout_logs`, completion counts, and JSON backups are strictly scoped by `user_id`, with trimmed case-insensitive list name uniqueness per user.
+4. **Hardware Biometrics:** On native mobile (Android; iOS in v1.1), `@capgo/capacitor-native-biometric` stores credentials in hardware Keystore / Keychain. Login verifies the retrieved password against the stored PBKDF2 hash, and password reset invalidates biometric enrollment automatically. Biometric simulation is disabled on Web.
+5. **Default First-Time UX:** Devices with zero local accounts default directly to **Sign Up** using the Design B — Desk Momentum UI with an inline Light/Dark toggle.
 
 ## Alternatives Considered
 

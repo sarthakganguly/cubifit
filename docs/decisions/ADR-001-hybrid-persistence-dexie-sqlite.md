@@ -4,7 +4,7 @@
 Accepted
 
 ## Date
-2026-11-08
+2026-11-08 (Updated 2026-12-21 for Dexie v5 / SQLite v2)
 
 ## Context
 Cubifit is an offline-first fitness application targeting both desktop browsers and mobile platforms (iOS and Android via Capacitor).
@@ -36,3 +36,9 @@ We implement a **Hybrid Persistence Architecture**:
 - **Positive:** 100% resilient against iOS/Android WebView storage evictions while keeping browser development instant and reactive.
 - **Positive:** Zero cloud backends required for data durability.
 - **Negative / Trade-off:** Mutating operations must ensure two databases stay in sync. A centralized mirroring utility (`mirrorToSQLite`, `mirrorDeleteFromSQLite`) must be maintained.
+
+## v1.0 Implementation Update (2026-12-21)
+- **Schema Versions:** Upgraded Dexie to **v5** and native SQLite to **v2** (`PRAGMA user_version = 2`) with strict `user_id` ownership on `workout_lists` and `workout_logs`, unique `(user_id, normalized_name)` constraints on non-draft lists, and `list_id` / `completed_exercises` / `total_exercises` on logs. Pre-migration unowned legacy rows were cleanly purged.
+- **Eviction Recovery Order:** On native boot, `restoreFromSQLite()` executes *before* evaluating `data_pack_version` or seeding defaults.
+- **Transaction Separation & Atomicity:** `mirrorToSQLite()` batches rows via `sqlite.executeSet(statements, true)` and must **always** be awaited strictly *after* a Dexie `db.transaction("rw", ...)` block commits.
+- **Web Cleanup:** Redundant `public/**/sql-wasm.*` binaries were removed since Web relies solely on Dexie/IndexedDB.
