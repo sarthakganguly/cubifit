@@ -18,6 +18,10 @@ interface UIState {
   setCardFontSize: (size: "sm" | "base" | "lg") => void;
   advancedMode: boolean;
   setAdvancedMode: (mode: boolean) => void;
+  soundEnabled: boolean;
+  setSoundEnabled: (enabled: boolean) => void;
+  transitionBufferSec: number;
+  setTransitionBufferSec: (sec: number) => void;
 }
 
 export const useUIStore = create<UIState>()(
@@ -35,67 +39,148 @@ export const useUIStore = create<UIState>()(
       setCardFontSize: (size) => set({ cardFontSize: size }),
       advancedMode: false,
       setAdvancedMode: (mode) => set({ advancedMode: mode }),
+      soundEnabled: true,
+      setSoundEnabled: (enabled) => set({ soundEnabled: enabled }),
+      transitionBufferSec: 5,
+      setTransitionBufferSec: (sec) => set({ transitionBufferSec: Math.max(0, Math.min(30, sec)) }),
     }),
     { name: "cubifit-ui-storage" }
   )
 );
 
-// --- WORKOUT STORE ---
-interface WorkoutState {
+// Helper to generate resilient queue item IDs
+const generateQueueItemId = () => {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
+};
+
+export interface QueueSaveStateSnapshot {
   queue: QueueItem[];
+  draftName: string;
+  activeListId: number | null;
+  savedListName: string;
+  savedExerciseIds: number[];
+}
+
+/**
+ * Returns true if the current workout queue has never been saved to a user list
+ * or has been modified (name or ordered exercise IDs) since it was last saved/loaded.
+ */
+export function isQueueUnsavedOrDirty(state: QueueSaveStateSnapshot): boolean {
+  if (state.queue.length === 0) return true;
+  if (state.activeListId === null) return true;
+
+  const trimmedDraft = state.draftName.trim().toLowerCase();
+  const trimmedSaved = state.savedListName.trim().toLowerCase();
+  if (trimmedDraft !== trimmedSaved) return true;
+
+  const currentIds = state.queue.map((q) => q.exercise.exercise_id);
+  if (currentIds.length !== state.savedExerciseIds.length) return true;
+
+  for (let i = 0; i < currentIds.length; i++) {
+    if (currentIds[i] !== state.savedExerciseIds[i]) return true;
+  }
+
+  return false;
+}
+
+// --- WORKOUT STORE ---
+interface WorkoutState extends QueueSaveStateSnapshot {
   addToQueue: (exercise: Exercise) => void;
   removeFromQueue: (id: string) => void;
   removeExerciseFromQueue: (exerciseId: number) => void;
   reorderQueue: (newQueue: QueueItem[]) => void;
   clearQueue: () => void;
-  draftName: string;
   setDraftName: (name: string) => void;
+  loadSavedList: (listId: number, listName: string, exercises: Exercise[]) => void;
+  startNewDraft: (name: string, exercises?: Exercise[]) => void;
+  markListSaved: (listId: number, listName: string, exercises: Exercise[]) => void;
 }
 
 export const useWorkoutStore = create<WorkoutState>()(
   persist(
     (set) => ({
       queue: [],
+      draftName: "",
+      activeListId: null,
+      savedListName: "",
+      savedExerciseIds: [],
       addToQueue: (exercise) =>
+        set((state) => ({
+          queue: [...state.queue, { id: generateQueueItemId(), exercise }],
+        })),
+      removeFromQueue: (id) =>
+        set((state) => ({ queue: state.queue.filter((q) => q.id !== id) })),
+      removeExerciseFromQueue: (exerciseId) =>
         set((state) => {
-          // Fallback ID generator for non-secure contexts (Docker IP access)
-          const generateId = () => {
-            if (typeof crypto !== "undefined" && crypto.randomUUID) {
-              return crypto.randomUUID();
-            }
-            // Reliable fallback: timestamp + random alphanumeric string
-            return `${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
-          };
-
+          // Remove only the last matching instance so intentional duplicates are preserved
+          const idx = [...state.queue].reverse().findIndex((q) => q.exercise.exercise_id === exerciseId);
+          if (idx === -1) return state;
+          const actualIdx = state.queue.length - 1 - idx;
           return {
-            queue: [
-              ...state.queue,
-              { id: generateId(), exercise },
-            ],
+            queue: state.queue.filter((_, i) => i !== actualIdx),
           };
         }),
-      removeFromQueue: (id) => set((state) => ({ queue: state.queue.filter((q) => q.id !== id) })),
-      removeExerciseFromQueue: (exerciseId) =>
-        set((state) => ({
-          queue: state.queue.filter((q) => q.exercise.exercise_id !== exerciseId),
-        })),
       reorderQueue: (newQueue) => set({ queue: newQueue }),
-      clearQueue: () => set({ queue: [], draftName: "" }),
-      draftName: "",
+      clearQueue: () =>
+        set({
+          queue: [],
+          draftName: "",
+          activeListId: null,
+          savedListName: "",
+          savedExerciseIds: [],
+        }),
       setDraftName: (name) => set({ draftName: name }),
+      loadSavedList: (listId, listName, exercises) =>
+        set({
+          queue: exercises.map((exercise) => ({ id: generateQueueItemId(), exercise })),
+          draftName: listName,
+          activeListId: listId,
+          savedListName: listName,
+          savedExerciseIds: exercises.map((e) => e.exercise_id),
+        }),
+      startNewDraft: (name, exercises = []) =>
+        set({
+          queue: exercises.map((exercise) => ({ id: generateQueueItemId(), exercise })),
+          draftName: name,
+          activeListId: null,
+          savedListName: "",
+          savedExerciseIds: [],
+        }),
+      markListSaved: (listId, listName, exercises) =>
+        set({
+          draftName: listName,
+          activeListId: listId,
+          savedListName: listName,
+          savedExerciseIds: exercises.map((e) => e.exercise_id),
+        }),
     }),
-    { 
+    {
       name: "cubifit-workout-storage",
-      partialize: (state) => ({ draftName: state.draftName }), 
+      partialize: (state) => ({
+        queue: state.queue,
+        draftName: state.draftName,
+        activeListId: state.activeListId,
+        savedListName: state.savedListName,
+        savedExerciseIds: state.savedExerciseIds,
+      }),
     }
   )
 );
 
 // --- AUTH STORE ---
-interface User { username: string; isPremium: boolean; trialStartDate: number }
+export interface AuthUser {
+  id: number;
+  username: string;
+  isPremium: boolean;
+  trialStartDate: number;
+}
+
 interface AuthState {
-  user: User | null;
-  setUser: (user: User | null) => void;
+  user: AuthUser | null;
+  setUser: (user: AuthUser | null) => void;
   setPremium: (isPremium: boolean) => void;
   logout: () => void;
 }

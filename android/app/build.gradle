@@ -29,7 +29,7 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
             def keystoreFile = System.getenv("CUBIFIT_KEYSTORE_PATH") ?: project.findProperty("CUBIFIT_KEYSTORE_PATH")
             if (keystoreFile && file(keystoreFile).exists()) {

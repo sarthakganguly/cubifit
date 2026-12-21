@@ -19,3 +19,7 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# Suppress warnings for compile-only Tink JSR-305 annotations not bundled at runtime
+-dontwarn javax.annotation.Nullable
+-dontwarn javax.annotation.concurrent.GuardedBy

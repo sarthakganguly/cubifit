@@ -1,17 +1,16 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { useTranslation } from "react-i18next";
 import { ArrowLeft, ChevronRight, Check } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { db, Exercise } from "../db";
 import { useWorkoutStore } from "../store";
 import { cn } from "../lib/utils";
+import { filterExercises, buildRoutinePool } from "../lib/wizard";
 
 type WizardStep = 1 | 2 | 3 | 4 | 5;
 
 export default function WizardScreen() {
   const navigate = useNavigate();
-  const { t } = useTranslation();
   const [step, setStep] = useState<WizardStep>(1);
   const [silent, setSilent] = useState<boolean | null>(null);
   const [energy, setEnergy] = useState<string | null>(null);
@@ -20,30 +19,42 @@ export default function WizardScreen() {
   const [timeMinutes, setTimeMinutes] = useState<number | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [matchCount, setMatchCount] = useState<number | null>(null);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const { startNewDraft } = useWorkoutStore();
+
+  useEffect(() => {
+    return () => {
+      if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
+    };
+  }, []);
+
+  // Android hardware back button walks backwards through wizard steps
+  useEffect(() => {
+    const onBack = () => {
+      if (step > 1) {
+        setStep((s) => (s - 1) as WizardStep);
+      } else {
+        navigate("/");
+      }
+    };
+    window.addEventListener("cubifit:backbutton", onBack);
+    return () => window.removeEventListener("cubifit:backbutton", onBack);
+  }, [step, navigate]);
 
   useEffect(() => {
     async function checkCount() {
-      let exs = await db.exercises.toArray();
-      if (silent) {
-        exs = exs.filter((ex) => ["High", "Moderate"].includes(ex.discreetness) && ["Silent", "Low"].includes(ex.noise_level));
-      }
-      if (energy) {
-        exs = exs.filter((ex) => ex.energy_type === energy);
-      }
-      if (noSweat) {
-        exs = exs.filter((ex) => ["None", "Low"].includes(ex.sweat_factor));
-      }
-      if (tools.length > 0) {
-        const mapped = tools.map((t) => (t === "Freehand" ? "None" : t));
-        exs = exs.filter((ex) => mapped.includes(ex.tools));
-      }
-      setMatchCount(exs.length);
+      const exs = await db.exercises.toArray();
+      const filtered = filterExercises(exs, { silent, energy, noSweat, tools });
+      setMatchCount(filtered.length);
     }
     checkCount();
   }, [silent, energy, noSweat, tools]);
 
-  // Updated to use the correct specialized store
-  const { clearQueue, addToQueue, setDraftName } = useWorkoutStore();
+  const scheduleStep = (next: WizardStep) => {
+    if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
+    advanceTimerRef.current = setTimeout(() => setStep(next), 180);
+  };
 
   const handleNext = () => {
     if (step < 5) setStep((s) => (s + 1) as WizardStep);
@@ -62,61 +73,19 @@ export default function WizardScreen() {
 
   const generateWorkout = async (overrideTime?: number) => {
     const timeToUse = overrideTime || timeMinutes;
-    if (!timeToUse) return;
+    if (!timeToUse || isGenerating) return;
     setIsGenerating(true);
 
     try {
-      let collection = db.exercises.toCollection();
-      let allExercises = await collection.toArray();
-
-      if (silent) {
-        allExercises = allExercises.filter(
-          (ex) =>
-            ["High", "Moderate"].includes(ex.discreetness) &&
-            ["Silent", "Low"].includes(ex.noise_level),
-        );
-      }
-
-      if (energy) {
-        allExercises = allExercises.filter((ex) => ex.energy_type === energy);
-      }
-
-      if (noSweat) {
-        allExercises = allExercises.filter((ex) =>
-          ["None", "Low"].includes(ex.sweat_factor),
-        );
-      }
-
-      if (tools.length > 0) {
-        const mappedTools = tools.map((t) => (t === "Freehand" ? "None" : t));
-        allExercises = allExercises.filter((ex) =>
-          mappedTools.includes(ex.tools),
-        );
-      }
-
-      // Mitigation 9: Safe fallback if filters are over-constrained
-      if (allExercises.length === 0) {
-        const fallback = await db.exercises.toArray();
-        allExercises = fallback.filter((ex) => ex.difficulty === "Easy" || ex.sweat_factor === "None");
-        if (allExercises.length === 0) allExercises = fallback;
-      }
-
-      // Mitigation 10: Repetition interleaving and diversity preservation
-      let routinePool = [...allExercises];
-      if (routinePool.length < 3) {
-        const neutralStretches = await db.exercises
-          .filter((ex) => ex.sweat_factor === "None" && ex.difficulty === "Easy")
-          .toArray();
-        for (const stretch of neutralStretches) {
-          if (!routinePool.some((p) => p.exercise_id === stretch.exercise_id)) {
-            routinePool.push(stretch);
-          }
-          if (routinePool.length >= 4) break;
-        }
-      }
+      const allExercises = await db.exercises.toArray();
+      const routinePool = buildRoutinePool(allExercises, {
+        silent,
+        energy,
+        noSweat,
+        tools,
+      });
 
       if (routinePool.length === 0) {
-        console.warn("No exercises available to assemble routine.");
         return;
       }
 
@@ -139,7 +108,6 @@ export default function WizardScreen() {
         const ex = shuffled[i % shuffled.length];
         const usage = exerciseUsage.get(ex.exercise_id) || 0;
 
-        // Cap repetitions: skip if already used 2 times and alternatives exist
         if (usage >= 2 && shuffled.length > 2 && attempts < 60) {
           i++;
           continue;
@@ -151,10 +119,8 @@ export default function WizardScreen() {
         i++;
       }
 
-      clearQueue();
-      selectedExercises.forEach((ex) => addToQueue(ex));
-      setDraftName(`Wizard Workout (${timeToUse}m)`);
-
+      // Always create as an unsaved draft so the Queue screen requires saving a unique named list before starting
+      startNewDraft(`Wizard Workout (${timeToUse}m)`, selectedExercises);
       navigate("/queue");
     } catch (e) {
       console.error(e);
@@ -167,42 +133,143 @@ export default function WizardScreen() {
     switch (step) {
       case 1:
         return (
-          <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="flex flex-col gap-6">
-            <h3 className="text-2xl font-bold text-center">I want to be silent and discreet</h3>
+          <motion.div
+            key="step1"
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -20 }}
+            className="flex flex-col gap-5"
+          >
+            <div className="text-center">
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary mb-1">Step 1 of 5</p>
+              <h3 className="text-2xl font-bold">Silent & discreet?</h3>
+              <p className="text-xs text-text-secondary mt-1">
+                Avoid noticeable noise or big movements around coworkers.
+              </p>
+            </div>
             <div className="flex flex-col gap-3">
-              <button onClick={() => { setSilent(true); setTimeout(() => setStep(2), 250); }} className={cn("p-4 rounded-xl border-2 font-bold text-lg", silent === true ? "border-primary bg-primary/10 text-primary" : "border-border")}>Yes</button>
-              <button onClick={() => { setSilent(false); setTimeout(() => setStep(2), 250); }} className={cn("p-4 rounded-xl border-2 font-bold text-lg", silent === false ? "border-primary bg-primary/10 text-primary" : "border-border")}>No</button>
+              <button
+                type="button"
+                onClick={() => { setSilent(true); scheduleStep(2); }}
+                className={cn(
+                  "p-4 rounded-xl border-2 font-bold text-base",
+                  silent === true ? "border-primary bg-primary/10 text-primary" : "border-border bg-surface",
+                )}
+              >
+                Yes, keep it quiet
+              </button>
+              <button
+                type="button"
+                onClick={() => { setSilent(false); scheduleStep(2); }}
+                className={cn(
+                  "p-4 rounded-xl border-2 font-bold text-base",
+                  silent === false ? "border-primary bg-primary/10 text-primary" : "border-border bg-surface",
+                )}
+              >
+                No preference
+              </button>
             </div>
           </motion.div>
         );
       case 2:
         return (
-          <motion.div key="step2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="flex flex-col gap-6">
-            <h3 className="text-2xl font-bold text-center">Energy type</h3>
+          <motion.div
+            key="step2"
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -20 }}
+            className="flex flex-col gap-5"
+          >
+            <div className="text-center">
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary mb-1">Step 2 of 5</p>
+              <h3 className="text-2xl font-bold">Energy type</h3>
+            </div>
             <div className="flex flex-col gap-3">
-              {["Neutral", "Energizing", "Relaxing"].map((opt) => (
-                <button key={opt} onClick={() => { setEnergy(opt); setTimeout(() => setStep(3), 250); }} className={cn("p-4 rounded-xl border-2 font-bold text-lg", energy === opt ? "border-primary bg-primary/10 text-primary" : "border-border")}>{opt}</button>
+              {[
+                { value: "Neutral", label: "Neutral" },
+                { value: "Energizing", label: "Energizing" },
+                { value: "Relaxing", label: "Relaxing" },
+                { value: null, label: "Any energy" },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => { setEnergy(opt.value); scheduleStep(3); }}
+                  className={cn(
+                    "p-4 rounded-xl border-2 font-bold text-base",
+                    energy === opt.value ? "border-primary bg-primary/10 text-primary" : "border-border bg-surface",
+                  )}
+                >
+                  {opt.label}
+                </button>
               ))}
             </div>
           </motion.div>
         );
       case 3:
         return (
-          <motion.div key="step3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="flex flex-col gap-6">
-            <h3 className="text-2xl font-bold text-center">No sweat</h3>
+          <motion.div
+            key="step3"
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -20 }}
+            className="flex flex-col gap-5"
+          >
+            <div className="text-center">
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary mb-1">Step 3 of 5</p>
+              <h3 className="text-2xl font-bold">No sweat?</h3>
+              <p className="text-xs text-text-secondary mt-1">Safe for office attire without needing a shower.</p>
+            </div>
             <div className="flex flex-col gap-3">
-              <button onClick={() => { setNoSweat(true); setTimeout(() => setStep(4), 250); }} className={cn("p-4 rounded-xl border-2 font-bold text-lg", noSweat === true ? "border-primary bg-primary/10 text-primary" : "border-border")}>Yes</button>
-              <button onClick={() => { setNoSweat(false); setTimeout(() => setStep(4), 250); }} className={cn("p-4 rounded-xl border-2 font-bold text-lg", noSweat === false ? "border-primary bg-primary/10 text-primary" : "border-border")}>No</button>
+              <button
+                type="button"
+                onClick={() => { setNoSweat(true); scheduleStep(4); }}
+                className={cn(
+                  "p-4 rounded-xl border-2 font-bold text-base",
+                  noSweat === true ? "border-primary bg-primary/10 text-primary" : "border-border bg-surface",
+                )}
+              >
+                Yes, no sweat
+              </button>
+              <button
+                type="button"
+                onClick={() => { setNoSweat(false); scheduleStep(4); }}
+                className={cn(
+                  "p-4 rounded-xl border-2 font-bold text-base",
+                  noSweat === false ? "border-primary bg-primary/10 text-primary" : "border-border bg-surface",
+                )}
+              >
+                No preference
+              </button>
             </div>
           </motion.div>
         );
       case 4:
         return (
-          <motion.div key="step4" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="flex flex-col gap-6">
-            <h3 className="text-2xl font-bold text-center">Tools to use</h3>
+          <motion.div
+            key="step4"
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -20 }}
+            className="flex flex-col gap-5"
+          >
+            <div className="text-center">
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary mb-1">Step 4 of 5</p>
+              <h3 className="text-2xl font-bold">Tools available</h3>
+              <p className="text-xs text-text-secondary mt-1">Select one or more. Only matching tools will be used.</p>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               {["Chair", "Desk", "Wall", "Freehand"].map((opt) => (
-                <button key={opt} onClick={() => toggleTool(opt)} className={cn("p-4 rounded-xl border-2 font-bold flex items-center justify-center relative", tools.includes(opt) ? "border-primary bg-primary/10 text-primary" : "border-border")}>
+                <button
+                  key={opt}
+                  type="button"
+                  aria-pressed={tools.includes(opt)}
+                  onClick={() => toggleTool(opt)}
+                  className={cn(
+                    "p-4 rounded-xl border-2 font-bold flex items-center justify-center relative",
+                    tools.includes(opt) ? "border-primary bg-primary/10 text-primary" : "border-border bg-surface",
+                  )}
+                >
                   {tools.includes(opt) && <Check size={16} className="absolute top-2 right-2" />}
                   {opt}
                 </button>
@@ -210,25 +277,47 @@ export default function WizardScreen() {
             </div>
             {matchCount !== null && (
               <p className="text-xs text-text-secondary text-center">
-                {matchCount > 0 ? `${matchCount} matching exercises found` : "No direct matches — auto-fallback enabled"}
+                {matchCount > 0
+                  ? `${matchCount} exact matching ${matchCount === 1 ? "exercise" : "exercises"} found`
+                  : "No exact matches — closest safe match for your selected tools will be used"}
               </p>
             )}
           </motion.div>
         );
       case 5:
         return (
-          <motion.div key="step5" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="flex flex-col gap-6">
-            <h3 className="text-2xl font-bold text-center">Total Time</h3>
+          <motion.div
+            key="step5"
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -20 }}
+            className="flex flex-col gap-5"
+          >
+            <div className="text-center">
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary mb-1">Step 5 of 5</p>
+              <h3 className="text-2xl font-bold">Total Time</h3>
+            </div>
             <div className="flex flex-col gap-3">
               {[5, 10, 15].map((opt) => (
-                <button key={opt} onClick={() => { setTimeMinutes(opt); generateWorkout(opt); }} className={cn("p-4 rounded-xl border-2 font-bold text-lg", timeMinutes === opt ? "border-primary bg-primary/10 text-primary" : "border-border")}>
+                <button
+                  key={opt}
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={() => { setTimeMinutes(opt); generateWorkout(opt); }}
+                  className={cn(
+                    "p-4 rounded-xl border-2 font-bold text-lg disabled:opacity-60",
+                    timeMinutes === opt ? "border-primary bg-primary/10 text-primary" : "border-border bg-surface",
+                  )}
+                >
                   {isGenerating && timeMinutes === opt ? "Generating..." : `${opt} minutes`}
                 </button>
               ))}
             </div>
             {matchCount !== null && (
               <p className="text-xs text-text-secondary text-center">
-                {matchCount > 0 ? `${matchCount} matching exercises available` : "Safe fallback routine ready"}
+                {matchCount > 0
+                  ? `${matchCount} exact matching ${matchCount === 1 ? "exercise" : "exercises"} available${matchCount < 3 ? " (padded with matching-tool exercises)" : ""}`
+                  : "Safe matching-tool fallback routine ready"}
               </p>
             )}
           </motion.div>
@@ -239,12 +328,23 @@ export default function WizardScreen() {
   return (
     <div className="flex flex-col h-full relative">
       <div className="flex items-center gap-4 mb-6">
-        <button onClick={handleBack} className="p-2 bg-surface rounded-full border border-border text-text-secondary"><ArrowLeft size={20} /></button>
+        <button
+          type="button"
+          aria-label="Previous wizard step"
+          onClick={handleBack}
+          className="p-2 bg-surface rounded-full border border-border text-text-secondary hover:text-text-primary"
+        >
+          <ArrowLeft size={20} />
+        </button>
         <div className="flex-1 flex justify-center gap-2">
           {[1, 2, 3, 4, 5].map((s) => (
-            <div key={s} className={cn("h-2 rounded-full transition-all", step >= s ? "bg-primary w-8" : "bg-border w-4")} />
+            <div
+              key={s}
+              className={cn("h-2 rounded-full transition-all", step >= s ? "bg-primary w-8" : "bg-border w-4")}
+            />
           ))}
         </div>
+        <div className="w-9" />
       </div>
 
       <div className="flex-1 flex flex-col justify-center max-w-sm mx-auto w-full">
@@ -252,9 +352,15 @@ export default function WizardScreen() {
       </div>
 
       {step === 4 && (
-        <div className="mt-auto pt-6 pb-6">
-          <button onClick={handleNext} disabled={tools.length === 0} className="w-full bg-primary text-white py-4 rounded-xl font-bold flex items-center justify-center gap-2 disabled:opacity-50 shadow-lg">
-            Next Step <ChevronRight size={20} />
+        <div className="mt-auto pt-6 pb-4">
+          <button
+            type="button"
+            onClick={handleNext}
+            disabled={tools.length === 0}
+            className="w-full bg-primary text-[var(--primary-fg)] py-4 rounded-xl font-bold flex items-center justify-center gap-2 disabled:opacity-50 shadow-lg"
+          >
+            <span>Next Step</span>
+            <ChevronRight size={20} />
           </button>
         </div>
       )}

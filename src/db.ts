@@ -27,11 +27,31 @@ export interface Exercise {
 
 export interface WorkoutList {
   list_id?: number;
+  user_id: number;
   list_name: string;
+  normalized_name: string;
   created_at: number;
+  updated_at?: number;
   is_draft: boolean;
   total_duration?: number;
   exercise_count?: number;
+}
+
+export interface WorkoutLog {
+  log_id?: number;
+  user_id: number;
+  list_id?: number;
+  list_name: string;
+  total_duration: number;
+  start_time: number;
+  end_time: number;
+  pause_duration: number;
+  completed_exercises?: number;
+  total_exercises?: number;
+}
+
+export function normalizeListName(name: string): string {
+  return name.trim().toLowerCase();
 }
 
 export interface ListExercise {
@@ -59,14 +79,7 @@ export class MyDatabase extends Dexie {
     is_premium: boolean;
     license_key?: string;
   }>;
-  workout_logs!: Table<{
-    log_id?: number;
-    list_name: string;
-    total_duration: number;
-    start_time: number;
-    end_time: number;
-    pause_duration: number;
-  }>;
+  workout_logs!: Table<WorkoutLog>;
   metadata!: Table<{
     key: string;
     value: any;
@@ -93,6 +106,20 @@ export class MyDatabase extends Dexie {
     this.version(4).stores({
       metadata: "key" 
     });
+
+    // Version 5: Strict per-user ownership & unique normalized list names.
+    // Pre-migration unowned lists and logs are intentionally discarded per product decision.
+    this.version(5)
+      .stores({
+        workout_lists: "++list_id, user_id, [user_id+normalized_name], is_draft, created_at",
+        workout_logs: "++log_id, user_id, list_id, start_time",
+      })
+      .upgrade(async (tx) => {
+        await tx.table("workout_lists").clear();
+        await tx.table("workout_list_exercises").clear();
+        await tx.table("workout_logs").clear();
+        await tx.table("metadata").put({ key: "sqlite_needs_v5_purge", value: 1 });
+      });
   }
 }
 
@@ -107,25 +134,28 @@ export async function mirrorToSQLite(tableName: string, data: any | any[]) {
   try {
     const sqlite = sqliteService.getDatabase();
     const items = Array.isArray(data) ? data : [data];
+    if (items.length === 0) return;
 
-    for (const item of items) {
+    const statements = items.map((item) => {
       const keys = Object.keys(item);
       const placeholders = keys.map(() => "?").join(", ");
       const columns = keys.join(", ");
 
       // Clean up values: convert booleans to 1/0 and handle Blobs
-      const values = keys.map(k => {
+      const values = keys.map((k) => {
         const val = item[k];
         if (typeof val === "boolean") return val ? 1 : 0;
         if (val instanceof Blob) return "[BLOB]";
         return val ?? null;
       });
 
-      await sqlite.run(
-        `INSERT OR REPLACE INTO ${tableName} (${columns}) VALUES (${placeholders})`,
-        values
-      );
-    }
+      return {
+        statement: `INSERT OR REPLACE INTO ${tableName} (${columns}) VALUES (${placeholders})`,
+        values,
+      };
+    });
+
+    await sqlite.executeSet(statements, true);
     await sqliteService.saveWebStore();
   } catch (e) {
     console.error(`SQLite mirror failed for table ${tableName}`, e);
@@ -245,8 +275,12 @@ export async function restoreFromSQLite() {
   const resMeta = await sqlite.query("SELECT * FROM metadata");
   if (resMeta.values && resMeta.values.length > 0) {
     for (const item of resMeta.values) {
-      const numVal = Number(item.value);
-      const parsedValue = !isNaN(numVal) ? numVal : item.value;
+      const hasNumericString =
+        item.value !== "" &&
+        item.value !== null &&
+        item.value !== undefined &&
+        !isNaN(Number(item.value));
+      const parsedValue = hasNumericString ? Number(item.value) : item.value;
       await db.metadata.put({ key: item.key, value: parsedValue });
     }
   }
@@ -280,6 +314,22 @@ export async function initializeDatabase() {
     }
   }
 
+  // 1b. Ensure native SQLite purges legacy pre-v5 rows if IndexedDB upgraded
+  if (!isWeb) {
+    const needsPurge = await db.metadata.get("sqlite_needs_v5_purge");
+    if (needsPurge) {
+      try {
+        const sqlite = sqliteService.getDatabase();
+        await sqlite.run("DELETE FROM workout_lists");
+        await sqlite.run("DELETE FROM workout_list_exercises");
+        await sqlite.run("DELETE FROM workout_logs");
+        await db.metadata.delete("sqlite_needs_v5_purge");
+      } catch (e) {
+        console.warn("SQLite v5 purge warning", e);
+      }
+    }
+  }
+
   const DATA_VERSION = 1;
   const meta = await db.metadata.get("data_pack_version");
 
@@ -306,7 +356,7 @@ export async function initializeDatabase() {
           const updateData = { ...exercise };
           // Protect custom uploaded images (both Blobs on Web and native file URLs on Mobile)
           const isCustomImage = existing.image_url instanceof Blob || 
-            (typeof existing.image_url === "string" && !existing.image_url.startsWith("/images/"));
+            (typeof existing.image_url === "string" && existing.image_url !== "" && !existing.image_url.startsWith("/images/"));
           
           // Protect custom uploaded videos (both Blobs on Web and native file URLs on Mobile)
           const isCustomVideo = existing.video_link instanceof Blob || 
